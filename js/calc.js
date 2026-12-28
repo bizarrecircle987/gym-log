@@ -103,7 +103,8 @@ function make(sets, o) {
     D.GROUPS.forEach(function (g, i) {
       var ms = D.MUSCLES.filter(function (m) { return m.group === g; }).map(function (m) { return m.id; }).sort(function (x, y) { return b[y].perWeek - b[x].perWeek; }), n = own[g] || 0;
       if (!ms.length) return;   // 유산소는 부위가 아니에요
-      if (!n && b[ms[0]].perWeek < 1) { rest.groups.push(g); rest.ids = rest.ids.concat(ms); return; }
+      if (!n && !b[ms[0]].level) {   // 3D에 색이 켜지면(level 1부터) 거들기라도 한 부위예요
+        rest.groups.push(g); rest.ids = rest.ids.concat(ms); return; }
       rows.push({ group: g, i: i, sets: n, perWeek: n / st.weeks, helped: !n, level: b[ms[0]].level, muscles: ms.filter(function (id) { return b[id].sets > 0; }) });
       rest.ids = rest.ids.concat(ms.filter(function (id) { return !(b[id].sets > 0); }));
     });
