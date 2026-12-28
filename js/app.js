@@ -1067,7 +1067,7 @@ function vBars(k) {
   return `<div class="say2"><h1>${h}</h1><p>${g.prev == null || !g.prev ? '' : `${n0(g.total)}세트, `}운동한 날 ${g.days}일</p></div>
 <section class="hero"><div class="cap"><span>${UNIT[p.unit]}에 한 세트</span>${keyDots}</div>${barSvg(g)}</section><div class="sel">${selHtml(k, g)}</div>
 <section class="sec"><h2>${esc(vh)}</h2><p>${vp}</p>${top.length ? `<div class="rows">${top.map(o => exRow(k, o, 1)).join('')}</div>` : ''}${m.ex.length > top.length ? `<button class="go" data-list><span>운동 ${m.ex.length}개 모두 보기</span>${I.cv}</button>` : ''}</section>
-<section class="sec"><h2>${esc(josa(pt[0].group === '코어' ? '코어 운동' : pt[0].group, '을', '를'))} 가장 많이 했어요</h2><div class="rows">${pt.map(x => { const top1 = D.MUSCLES.filter(q => q.group === x.group).sort((a, b) => by[b.id].perWeek - by[a.id].perWeek)[0].id; return `<button class="gp" data-part="${top1}" aria-label="${esc(x.group)}, ${x.sets}세트"><span>${esc(partName(x.group))}</span><i style="width:${(x.sets / pt[0].sets * 100).toFixed(1)}%"></i><em><b>${x.sets}</b>세트</em></button>`; }).join('')}</div></section>`;
+<section class="sec"><h2>${esc(josa(pt[0].group === '코어' ? '코어 운동' : pt[0].group, '을', '를'))} 가장 많이 했어요</h2><div class="rows">${pt.map(x => { const top1 = D.MUSCLES.filter(q => q.group === x.group).sort((a, b) => by[b.id].perWeek - by[a.id].perWeek)[0]?.id; return `<button class="gp" ${top1 ? `data-part="${top1}"` : 'disabled'} aria-label="${esc(x.group)}, ${x.sets}세트"><span>${esc(partName(x.group))}</span><i style="width:${(x.sets / pt[0].sets * 100).toFixed(1)}%"></i><em><b>${x.sets}</b>세트</em></button>`; }).join('')}</div></section>`;
 }
 const exRow = (k, o, line) => `<button class="er" data-one="${esc(o.ex)}"><span>${esc(o.name)}</span>${line ? spark(o) : ''}${dl({ st: o.st === 'flat' ? 'same' : o.st, txt: k.delta(o) })}</button>`;
 function spark(o) { // 작은 선 하나. 눈금 없이 오르내림만
@@ -1159,7 +1159,7 @@ function chart(v, pi) {
 $('#graph').addEventListener('click', e => {
   const b = e.target.closest('button'), q = b?.dataset;
   if (!b) { const g = e.target.closest('[data-bar]'); if (g) { gSel = +g.dataset.bar; renderGraph(); return; } if (e.target.closest('.ch')) { const r = e.target.closest('.ch').getBoundingClientRect(), x = (e.clientX - r.left) / r.width * (Math.min(innerWidth, 720) - 40); gPt = plotX.reduce((m, p, i) => Math.abs(p - x) < Math.abs(plotX[m] - x) ? i : m, 0); renderGraph(); } return; }
-  if (q.mode) { gMode = q.mode; gBig = ''; ym = today().slice(0, 7); renderGraph(); $('#graph').scrollTop = 0; } else if ('list' in q) push('list'); else if ('pt' in q) { gPart = q.pt; renderGraph(); } else if (q.big) { gMode = 'cal'; gBig = ym = q.big; renderGraph(); $('#graph').scrollTop = 0; } else if (q.part) { sel = q.part; show('body'); turn(BACK.has(sel) ? 'back' : 'front'); } else if (q.mo) month(+q.mo); else if (q.day) push('day', q.day); else if (q.one) push('one', q.one); else if ('back' in q) back(); else if (q.gm) { gM = q.gm; gPt = null; renderGraph(); }
+  if (q.mode) { gMode = q.mode; gBig = ''; ym = today().slice(0, 7); renderGraph(); $('#graph').scrollTop = 0; } else if ('list' in q) push('list'); else if ('pt' in q) { gPart = q.pt; renderGraph(); } else if (q.big) { gMode = 'cal'; gBig = ym = q.big; renderGraph(); $('#graph').scrollTop = 0; } else if (q.part) { sel = q.part; openG.add(MID[sel].group); show('body'); turn(BACK.has(sel) ? 'back' : 'front'); } else if (q.mo) month(+q.mo); else if (q.day) push('day', q.day); else if (q.one) push('one', q.one); else if ('back' in q) back(); else if (q.gm) { gM = q.gm; gPt = null; renderGraph(); }
   else if (q.to) { stack[stack.length - 1] = ['day', q.to]; dayMu = null; renderGraph(); } else if (q.mk) fromDay(q.mk);
   else if (q.off) toast(q.off === today() ? '오늘은 아직 기록이 없어요' : `${md(q.off)}, 쉬는 날이에요`, () => { show('log'); go(q.off); }, '적기');
 });
@@ -1172,7 +1172,7 @@ $('#graph').addEventListener('touchend', e => { if (!swipe) return; const x = e.
 
 // ── 몸 화면
 const rig = $('#rig'); // 3D 몸이 든 상자. 몸·그날·운동 설명 사이를 옮겨 다녀요 (WebGL은 하나만)
-let b3 = null, b3state = '', sel = null, openAll = false, rigKey = '', face = 'front';
+let b3 = null, b3state = '', sel = null, rigKey = '', face = 'front'; const openG = new Set(); // 펼쳐 둔 부위
 const BACK = new Set('traps_upper traps_mid traps_lower rhomboids lats_upper lats_lower erectors rotator_cuff delt_rear triceps_long triceps_lateral forearm_extensors glute_max glute_med hamstrings calves_gastro calves_soleus'.split(' '));
 const PAL = { // base 안 쓴 몸, line 근육 사이 선, levels 0~4. css의 --m0, --h1~4와 같은 색
   dark: { base: '#3a4246', line: '#101415', levels: ['#3a4246', '#9d4d3a', '#d5602f', '#fb9950', '#ffe0a6'], ghost: '#3a4246', select: '#ffffff', rim: '#aeb8bd' },
@@ -1193,11 +1193,11 @@ function loadThree() {
 function repaint() { rigKey = ''; if (exOpen) paintEx(); else if (tab === 'graph' && stack[stack.length - 1]?.[0] === 'day') renderGraph(); else if (tab === 'body') paintBody(); else b3?.pause(); }
 async function boot3d() {
   if (b3state) return; b3state = 'loading'; const box = () => rig.parentElement; box().classList.remove('off'); stageMsg('<p>3D 몸을 불러오는 중이에요</p>');
-  try { await loadThree(); } catch { b3state = ''; box().classList.add('off'); stageMsg('<p>3D 몸을 불러오지 못했어요.<br>아래 목록으로는 볼 수 있어요.</p><button class="btn line" id="b3-retry">다시 불러오기</button>'); rig.querySelector('#b3-retry').onclick = boot3d; openAll = true; if (tab === 'body') paintBody(); return; }
+  try { await loadThree(); } catch { b3state = ''; box().classList.add('off'); stageMsg('<p>3D 몸을 불러오지 못했어요.<br>아래 목록으로는 볼 수 있어요.</p><button class="btn line" id="b3-retry">다시 불러오기</button>'); rig.querySelector('#b3-retry').onclick = boot3d; if (tab === 'body') paintBody(); return; }
   stageMsg('<p>3D 몸을 그리는 중이에요</p>'); await frame(); await frame(); // 안내가 먼저 보이게
   let v = null; try { v = window.Body3D.create(rig.querySelector('#b3d'), { theme: dark() ? 'dark' : 'light', spin: false, palette: PAL, onPick: id => exOpen ? exOpen.pick(id) : tab === 'graph' ? pickDay(id) : pick(id) }); } catch (e) { console.error(e); }
   stageMsg('');
-  if (!v?.ok) { b3state = 'none'; box().classList.add('off'); if (!v) stageMsg('<p>이 휴대폰에서는 3D를 그릴 수 없어요.<br>아래 목록으로 봐 주세요.</p>'); openAll = true; if (tab === 'body') paintBody(); return; }
+  if (!v?.ok) { b3state = 'none'; box().classList.add('off'); if (!v) stageMsg('<p>이 휴대폰에서는 3D를 그릴 수 없어요.<br>아래 목록으로 봐 주세요.</p>'); if (tab === 'body') paintBody(); return; }
   b3 = v; b3state = 'ok'; $('#fb').hidden = false; repaint();
 }
 function pick(id, go) { sel = id; b3?.select(id); if (id && go) turn(BACK.has(id) ? 'back' : 'front'); paintBody(); if (id && go) $('#bodyscroll').scrollTop = 0; }
@@ -1208,16 +1208,22 @@ function paintBody() {
   if (!exOpen && b3) { b3.setValues({}, lvAll(Object.fromEntries(D.MUSCLES.map(m => [m.id, by[m.id].level])))); if (rigKey !== 'body') { b3.setParts(null, { view: 'front', instant: true }); rigKey = 'body'; facing('front'); } b3.select(sel); }
   const b1 = sel && by[sel], put = (t, p) => { $('#b-top').innerHTML = `<h1>${esc(t)}</h1><p>${p}</p>${sel ? `<button class="ic" data-mu="" aria-label="선택 풀기">${I.x}</button>` : ''}`; $('#b-top').classList.toggle('x', !!sel); };
   if (sel) put(muName(sel), b1.perWeek ? b1.perWeek < .95 ? '한 주에 한 세트가 안 돼요' : `한 주에 ${n0(b1.perWeek)}세트쯤, ${LV[b1.level]}` : '이 기간에는 안 썼어요'); else if (any) put(C.ko(sort[0].id), '가장 많이 썼어요'); else put(k.days.length ? '쉬었어요' : '아직 비었어요', k.days.length ? '기간을 더 길게 골라 보세요' : '운동을 적으면 쓴 곳에 색이 켜져요');
-  const lvs = (a, say) => [4, 3, 2, 1, 0].map(l => { const q = a.filter(m => by[m.id].level === l); return q.length ? `<div class="lvg"><h3><i class="m${l}"></i><b>${LV[l]}</b>${say && l ? `<em>한 주 ${['', '4세트 아래', '4~10세트', '10~20세트', '20세트 넘게'][l]}</em>` : ''}</h3><div class="chips">${q.map(m => `<button data-mu="${m.id}">${esc(muName(m.id))}</button>`).join('')}</div></div>` : ''; }).join(''); let h; // 단계마다 한 번만 말해요
-
+  let h;
   if (sel) {
     const b = by[sel];
     h = `<div class="pick">${b.top.length ? `<h2>이 운동으로 썼어요</h2><div class="rows">${b.top.map(t => `<button class="er" data-exi="${esc(t.ex)}"><span>${esc(exName(t.ex))}</span><span class="dl"><b class="nu">${Math.round(t.share * 100)}</b><small>%</small></span></button>`).join('')}</div>` : ''}<button class="go" data-grow="${sel}"><span>이 근육 키우는 운동</span>${I.cv}</button></div>`;
   } else if (!any) h = k.days.length ? '' : '<button class="btn line wide" data-act="demo-on">예시 기록 둘러보기</button>';
-  else h = lvs(sort.slice(0, 4));
-  $('#muscle').innerHTML = `${h}<details id="mu-all"${openAll ? ' open' : ''}><summary>근육 모두 보기${I.dn}</summary>${lvs(sort, true)}<p class="note">기록으로 계산한 추정이에요. 가벼운 세트와 거드는 근육은 덜 세요.</p></details><button class="go" data-act="guide"><span>운동 찾아보기</span>${I.cv}</button>${perRow()}`;
-  $('#mu-all').ontoggle = e => { openAll = e.target.open; };
+  else h = '';
+  $('#muscle').innerHTML = `${h}${any ? partList(k, r, by, by[sort[0].id].perWeek) : rig.parentElement.classList.contains('off') ? `<div class="chips all">${D.MUSCLES.map(muChip).join('')}</div>` : ''}<button class="go" data-act="guide"><span>운동 찾아보기</span>${I.cv}</button>${perRow()}`;
 }
+const muChip = m => `<button data-mu="${m.id}" aria-pressed="${sel === m.id}">${esc(muName(m.id))}</button>`;
+/* 부위마다 세트 수와 막대. 누르면 그 자리에서 근육이 펼쳐져요. 단계 말은 바뀔 때만 */
+function partList(k, r, by, topMu) {
+  const q = k.perPart(r), max = Math.max(1, ...q.rows.map(x => x.sets)), wk = q.weeks > 1, w = v => v > 0 ? Math.max(1.5, v * 100).toFixed(1) : 0, few = v => v < .95; if (!q.rows.length) return '';
+  const mus = x => { let last = -1; return x.muscles.map(id => { const b = by[id], l = b.level, t = l === last ? '' : l ? LV[l] : '아주 적음'; last = l; return `<button class="bm" data-mu="${id}" aria-pressed="${sel === id}" aria-label="${esc(muName(id))}, ${l ? LV[l] : '아주 적음'}"><span>${esc(muName(id))}</span><span class="tr"><i class="m${l}" style="width:${w(b.perWeek / topMu)}%"></i></span><em>${t}</em></button>`; }).join(''); };
+  return `<section class="bps"><h2>${wk ? '한 주 평균 세트 수' : `${perText()} 세트 수`}</h2>${q.rows.map(x => `<details class="bp" data-g="${x.group}"${openG.has(x.group) ? ' open' : ''}><summary><span>${partName(x.group)}</span>${x.helped ? '<em>거들기만 했어요</em>' : `<span class="tr"><i class="m${x.level}" style="width:${w(x.sets / max)}%"></i></span>${few(x.perWeek) ? '<b class="lt">1 아래</b>' : `<b class="nu">${n0(x.perWeek)}</b>`}<span class="sr">세트</span>`}${I.dn}</summary>${mus(x)}</details>`).join('')}${q.rest.ids.length ? `<details class="bp no" data-g="no"${openG.has('no') ? ' open' : ''}><summary><span>안 한 부위: ${esc(q.rest.names.join(', '))}</span>${I.dn}</summary><div class="chips">${q.rest.ids.map(id => muChip(MID[id])).join('')}</div></details>` : ''}<p class="note">세트는 한 부위에만 세요. 근육 막대는 거든 만큼 더한 추정이에요.</p></section>`;
+}
+$('#muscle').addEventListener('toggle', e => { const g = e.target.dataset?.g; if (g) openG[e.target.open ? 'add' : 'delete'](g); }, true);
 $('#v-body').addEventListener('click', e => { const w = e.target.closest('[data-grow]'); if (w) return guideList(MID[w.dataset.grow].group, w.dataset.grow); const b = e.target.closest('[data-mu]'); if (b) pick(b.dataset.mu || null, !!b.dataset.mu); });
 $('#fb').onclick = () => turn(face === 'back' ? 'front' : 'back');
 function reTheme() {

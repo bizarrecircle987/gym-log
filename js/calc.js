@@ -96,6 +96,22 @@ function make(sets, o) {
   }
   /* 부위마다 몇 세트 했는지. 운동 하나는 부위 하나로만 세서, 모두 더하면 막대의 합과 같아요. */
   function parts(p) { var n = {}; sets.forEach(function (s) { if (s.date >= p.from && s.date <= p.to) { var g = D.byId(s.ex).group; n[g] = (n[g] || 0) + 1; } }); return Object.keys(n).map(function (g) { return { group: g, sets: n[g] }; }).sort(function (a, b) { return b.sets - a.sets || D.GROUPS.indexOf(a.group) - D.GROUPS.indexOf(b.group); }); }
+  /* 몸 화면의 목록: parts()와 같은 세트 수를 한 주로 나눈 것 + 그 안의 근육(많이 쓴 순, 색은 stress의 단계).
+     helped = 그 부위 운동은 안 했지만 다른 운동이 한 주 한 세트 넘게 쓴 부위. rest = 안 한 부위와, 한 부위 안에서 전혀 안 쓴 근육 */
+  function perPart(p) {
+    var st = stress(p), b = st.byMuscle, own = {}, rows = [], rest = { groups: [], ids: [] }; parts(p).forEach(function (x) { own[x.group] = x.sets; });
+    D.GROUPS.forEach(function (g, i) {
+      var ms = D.MUSCLES.filter(function (m) { return m.group === g; }).map(function (m) { return m.id; }).sort(function (x, y) { return b[y].perWeek - b[x].perWeek; }), n = own[g] || 0;
+      if (!ms.length) return;   // 유산소는 부위가 아니에요
+      if (!n && b[ms[0]].perWeek < 1) { rest.groups.push(g); rest.ids = rest.ids.concat(ms); return; }
+      rows.push({ group: g, i: i, sets: n, perWeek: n / st.weeks, helped: !n, level: b[ms[0]].level, muscles: ms.filter(function (id) { return b[id].sets > 0; }) });
+      rest.ids = rest.ids.concat(ms.filter(function (id) { return !(b[id].sets > 0); }));
+    });
+    rows.sort(function (x, y) { return y.sets - x.sets || (x.sets ? 0 : b[y.muscles[0]].perWeek - b[x.muscles[0]].perWeek) || x.i - y.i; });
+    var seen = {}, names = rest.ids.filter(function (id) { return own[MU[id].group]; }).map(ko).filter(function (n) { return seen[n] ? 0 : (seen[n] = 1); });
+    rest.names = rest.groups.map(function (g) { return g === '엉덩이' ? '힙' : g; }).concat(short(names));
+    return { weeks: st.weeks, rows: rows, rest: rest };
+  }
   function grade(r) { return r < CUT[0] ? 1 : r < CUT[1] ? 2 : r < CUT[2] ? 3 : 4; }
   function main(d) { c.main = c.main || {}; return c.main[d] || (c.main[d] = label(d)[0]); }
   /* 근육 하나를 그날 몇 세트쯤 썼는지, 같은 부위를 한 날에는 보통 몇 세트인지 */
@@ -141,7 +157,7 @@ function make(sets, o) {
     return (c.model[key] = m);
   }
   function stress(r) { var key = r.from + r.to; c.st = c.st || {}; return c.st[key] || (c.st[key] = T.stress(sets, sets, r, BODY, TODAY)); }
-  return { sets: sets, days: days, daySets: daySets, load: load, label: label, main: main, used: used, hard: hard, bars: bars, parts: parts, muscle: muscle, versus: versus, change: change, diff: diff, delta: delta, model: model, stress: stress, points: function (ex, r) { return T.progress(sets, ex, r, BODY); } };
+  return { sets: sets, days: days, daySets: daySets, load: load, label: label, main: main, used: used, hard: hard, bars: bars, parts: parts, perPart: perPart, muscle: muscle, versus: versus, change: change, diff: diff, delta: delta, model: model, stress: stress, points: function (ex, r) { return T.progress(sets, ex, r, BODY); } };
 }
 /* 운동별로 묶고, 이어진 같은 무게끼리 한 줄 */
 function blocks(sets) {
