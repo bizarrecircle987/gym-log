@@ -475,7 +475,7 @@
   var COLORS = {
     light: { lv: ['#c9ccd1', '#ffd0a6', '#ff9a4d', '#f2541b', '#b3140c'], base: '#e4e2df', seam: '#43312f', outline: '#14161a', dim: '#eceded',
       hemi: ['#ffffff', '#b9b4b0', 2.05], key: 1.75, fill: 0.35, rim: 0.7 },
-    dark: { lv: ['#4a4e57', '#6e4630', '#b5612a', '#f2682f', '#ff3b30'], base: '#33363d', seam: '#08090b', outline: '#ffffff', dim: '#191b1f',
+    dark: { lv: ['#434852', '#8a4e2c', '#c4651c', '#ff9c4e', '#ff3b30'], base: '#33363d', seam: '#08090b', outline: '#ffffff', dim: '#191b1f',
       hemi: ['#e8ecff', '#3b3a40', 1.9], key: 2.0, fill: 0.35, rim: 2.4 }
   };
   function levelOf(v) { return v >= 20 ? 4 : v >= 10 ? 3 : v >= 4 ? 2 : v >= 0.25 ? 1 : 0; }

@@ -2,11 +2,12 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f8f5">
 <script src="js/boot.js"></script>
 <title>운동 기록</title>
 <meta name="claude:search" content="말하거나 적으면 저장되는 한국어 운동 기록 앱이에요. 하루 루틴을 글로 적어 두고, 기간별로 중량·횟수·볼륨이 어떻게 달라졌는지 그래프로 보고, 돌려 볼 수 있는 3D 몸에서 근육별 자극량을, 운동마다 어떤 근육을 쓰는지를 확인해요. 헬스 일지, 운동 일기, workout log, gym tracker.">
 <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
-<meta name="theme-color" content="#17181b">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -23,7 +24,7 @@
         <button id="d-pick" aria-label="날짜 고르기"><b id="d-main"></b><span id="d-sub"></span></button>
         <button id="d-next" class="ic" aria-label="하루 뒤"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button>
       </div>
-      <button class="ic" data-act="settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M3 7h8M17 7h4M3 17h4M13 17h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button>
+      <button class="ic th" data-act="theme"><svg class="mo" viewBox="0 0 24 24"><path d="M20 14.500A8.500 8.500 0 019.500 4a8.500 8.500 0 1010.500 10.500z"/></svg><svg class="su" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400"/></svg></button><button class="ic" data-act="settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M3 7h8M17 7h4M3 17h4M13 17h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button>
     </header>
     <p id="notice" role="status" hidden></p>
     <div id="day" class="scroller"></div>
@@ -40,13 +41,13 @@
   </main>
 
   <main id="v-graph" class="view" hidden>
-    <header class="top"><h1>그래프</h1><button class="ic" data-act="settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M3 7h8M17 7h4M3 17h4M13 17h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button></header>
+    <header class="top"><h1>그래프</h1><button class="ic th" data-act="theme"><svg class="mo" viewBox="0 0 24 24"><path d="M20 14.500A8.500 8.500 0 019.500 4a8.500 8.500 0 1010.500 10.500z"/></svg><svg class="su" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400"/></svg></button><button class="ic" data-act="settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M3 7h8M17 7h4M3 17h4M13 17h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button></header>
     <div class="range" id="r-graph"></div>
     <div id="graph" class="scroller"></div>
   </main>
 
   <main id="v-body" class="view" hidden>
-    <header class="top"><h1>몸</h1><button class="btn line find" data-act="guide"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.500 15.500L21 21"/></svg>운동 찾아보기</button><button class="ic" data-act="settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M3 7h8M17 7h4M3 17h4M13 17h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button></header>
+    <header class="top"><h1>몸</h1><button class="btn line find" data-act="guide"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.500 15.500L21 21"/></svg>운동 찾아보기</button><button class="ic th" data-act="theme"><svg class="mo" viewBox="0 0 24 24"><path d="M20 14.500A8.500 8.500 0 019.500 4a8.500 8.500 0 1010.500 10.500z"/></svg><svg class="su" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400"/></svg></button><button class="ic" data-act="settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M3 7h8M17 7h4M3 17h4M13 17h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button></header>
     <div class="range" id="r-body"></div>
     <div class="scroller" id="bodyscroll">
       <div id="stage" class="stage"><div id="rig">
