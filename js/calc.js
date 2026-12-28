@@ -13,7 +13,7 @@ function kgs(v) { return (Math.round(v * 100) / 100).toLocaleString('ko-KR', { m
 function secs(s) { s = Math.round(s); var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60; return [h && h + '시간', m && m + '분', (r || !s) && r + '초'].filter(Boolean).join(' '); }
 var M = {
   maxKg: { n: '무게', f: function (v) { return (v < 0 ? '보조 ' : '') + n1(Math.abs(v)) + 'kg'; }, h: '그날 든 가장 무거운 무게예요.' },
-  maxReps: { n: '횟수', f: function (v) { return n0(v) + '번'; }, h: '한 세트에 가장 많이 한 횟수예요.' },
+  maxReps: { n: '횟수', f: function (v) { return n0(v) + '회'; }, h: '한 세트에 가장 많이 한 횟수예요.' },
   volume: { n: '총 든 무게', f: function (v) { return n0(v) + 'kg'; }, h: '무게와 횟수를 곱해 하루치를 모두 더했어요.' },
   maxSec: { n: '시간', f: secs, h: '한 번에 가장 오래 한 시간이에요.' }
 };
@@ -42,6 +42,18 @@ function metrics(ex, own) {
   if (own.length ? own.every(function (s) { return s.sec != null; }) : e.type === 'time') return ['maxSec'];
   if (own.length ? own.some(function (s) { return s.kg; }) : e.type === 'weight') return ['maxKg', 'maxReps', 'volume'];
   return e.bw ? ['maxReps', 'volume'] : ['maxReps'];
+}
+
+/* 그래프의 기간과 막대. 한 막대 = 하루 | 7일 | 달력의 한 달. 막대끼리 길이가 같아야 견줄 수 있어서
+   1달은 오늘까지 4주, 3달은 13주예요. prev = 바로 앞의 같은 길이. */
+function period(key, today, custom) {
+  var add = T.addDays, bins = [], unit = 'week', from, to = today, i, mo = function (d, n) { return T.addMonths(d.slice(0, 7) + '-01', n); };
+  if (key === 'custom') { var c = T.range('custom', today, custom); from = c.from; to = c.to; } else from = key === '1y' ? mo(today, -11) : add(today, key === '1w' ? -6 : key === '1m' ? -27 : -90);
+  var len = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+  if (key === '1y' || (key === 'custom' && len > 182)) { unit = 'month'; for (i = mo(from, 0); i <= to; i = mo(i, 1)) { var e = add(mo(i, 1), -1); bins.push({ from: i < from ? from : i, to: e > to ? to : e }); } }
+  else if (len <= 14) { unit = 'day'; for (i = from; i <= to; i = add(i, 1)) bins.push({ from: i, to: i }); }
+  else for (i = to; i >= from; i = add(i, -7)) { var a = add(i, -6); bins.unshift({ from: a < from ? from : a, to: i }); }
+  return { key: key, from: from, to: to, len: len, unit: unit, bins: bins, prev: key === '1y' ? { from: mo(from, -12), to: T.addMonths(to, -12) } : { from: add(from, -len), to: add(from, -1) } };
 }
 
 function make(sets, o) {
@@ -73,8 +85,18 @@ function make(sets, o) {
     c.hard = c.hard || {}; if (c.hard[d]) return c.hard[d]; if (!by[d]) return { l: 0, base: '' };
     var a = T.addDays(d, -90), z = T.addDays(d, 90), part = main(d), near = days.filter(function (x) { return x >= a && x <= z; }), same = near.filter(function (x) { return main(x) === part; });
     var use = same.length >= 3 ? same : near.length >= 4 ? near : null, u = use ? median(use.map(function (x) { return load(x).sum; })) : 0, r = u ? load(d).sum / u : 1;
-    return (c.hard[d] = { l: !u ? 2 : r < CUT[0] ? 1 : r < CUT[1] ? 2 : r < CUT[2] ? 3 : 4, r: r, part: part, base: !use ? '' : use === same ? 'part' : 'all' });
+    return (c.hard[d] = { l: !u ? 2 : grade(r), r: r, part: part, base: !use ? '' : use === same ? 'part' : 'all' });
   }
+  /* 막대그래프: 세트 수와 힘든 정도(그 안의 운동한 날들의 평균). 앞 기간은 기록이 처음부터 있을 때만 견줘요. */
+  function bars(p) {
+    var n = function (r) { return days.reduce(function (a, d) { return d >= r.from && d <= r.to ? a + by[d].length : a; }, 0); };
+    var b = p.bins.map(function (x) { var ds = days.filter(function (d) { return d >= x.from && d <= x.to; }), v = ds.length ? ds.reduce(function (a, d) { return a + hard(d).r; }, 0) / ds.length : 0; return { from: x.from, to: x.to, days: ds, sets: n(x), l: !ds.length ? 0 : ds.length === 1 ? hard(ds[0]).l : grade(v) }; });
+    var old = days.length > 0 && days[0] <= p.prev.from, prev = old ? n(p.prev) : null;
+    return { p: p, bars: b, total: b.reduce(function (a, x) { return a + x.sets; }, 0), days: b.reduce(function (a, x) { return a + x.days.length; }, 0), prev: prev, avg: prev == null ? null : prev / p.bins.length };
+  }
+  /* 부위마다 몇 세트 했는지. 운동 하나는 부위 하나로만 세서, 모두 더하면 막대의 합과 같아요. */
+  function parts(p) { var n = {}; sets.forEach(function (s) { if (s.date >= p.from && s.date <= p.to) { var g = D.byId(s.ex).group; n[g] = (n[g] || 0) + 1; } }); return Object.keys(n).map(function (g) { return { group: g, sets: n[g] }; }).sort(function (a, b) { return b.sets - a.sets || D.GROUPS.indexOf(a.group) - D.GROUPS.indexOf(b.group); }); }
+  function grade(r) { return r < CUT[0] ? 1 : r < CUT[1] ? 2 : r < CUT[2] ? 3 : 4; }
   function main(d) { c.main = c.main || {}; return c.main[d] || (c.main[d] = label(d)[0]); }
   /* 근육 하나를 그날 몇 세트쯤 썼는지, 같은 부위를 한 날에는 보통 몇 세트인지 */
   function muscle(d, id) { var p = main(d), v = days.filter(function (x) { return x !== d && main(x) === p; }).slice(-20).map(function (x) { return load(x).by[id] || 0; }); return { sets: load(d).by[id] || 0, usual: v.length >= 3 ? median(v) : null }; }
@@ -88,7 +110,7 @@ function make(sets, o) {
     if (k > 0 && e > -3) return w('up', n1(k) + 'kg');       // 무게를 올렸으면 횟수가 조금 줄어도 는 거예요
     if (k < 0 && e <= -3) return w('down', n1(-k) + 'kg');
     if (k !== 0 || Math.abs(r) < 2) return same;
-    return w(r > 0 ? 'up' : 'down', n0(Math.abs(r)) + '번');
+    return w(r > 0 ? 'up' : 'down', n0(Math.abs(r)) + '회');
   }
   /* 기간 동안의 변화. 3번 넘게 했으면 처음 3분의 1과 최근 3분의 1을, 아니면 바로 전 운동과 견줘요. */
   function change(ex, r) {
@@ -117,7 +139,7 @@ function make(sets, o) {
     return (c.model[key] = m);
   }
   function stress(r) { var key = r.from + r.to; c.st = c.st || {}; return c.st[key] || (c.st[key] = T.stress(sets, sets, r, BODY, TODAY)); }
-  return { sets: sets, days: days, daySets: daySets, load: load, label: label, main: main, used: used, hard: hard, muscle: muscle, versus: versus, change: change, diff: diff, delta: delta, model: model, stress: stress, points: function (ex, r) { return T.progress(sets, ex, r, BODY); } };
+  return { sets: sets, days: days, daySets: daySets, load: load, label: label, main: main, used: used, hard: hard, bars: bars, parts: parts, muscle: muscle, versus: versus, change: change, diff: diff, delta: delta, model: model, stress: stress, points: function (ex, r) { return T.progress(sets, ex, r, BODY); } };
 }
 /* 운동별로 묶고, 이어진 같은 무게끼리 한 줄 */
 function blocks(sets) {
@@ -128,6 +150,6 @@ function blocks(sets) {
   });
   return out;
 }
-var api = { make: make, blocks: blocks, byTier: byTier, metrics: metrics, M: M, HARD: HARD, CUT: CUT, USED: USED, ko: ko, n1: n1, n0: n0, kg: kgs, secs: secs };
+var api = { make: make, period: period, blocks: blocks, byTier: byTier, metrics: metrics, M: M, HARD: HARD, CUT: CUT, USED: USED, ko: ko, n1: n1, n0: n0, kg: kgs, secs: secs };
 root.GymCalc = api; if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

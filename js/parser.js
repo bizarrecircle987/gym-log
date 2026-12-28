@@ -69,6 +69,13 @@
     return prev[b.length];
   }
 
+  // 빠른 거르기: 서로 바꿔 쓸 수 없는 소리가 max개보다 많이 다르면 거리도 max보다 커요 (결과는 그대로, 계산만 줄어요)
+  var CLS = Object.create(null), clsN = 0;
+  'ㅐㅔ ㅒㅖ ㅙㅚㅞ ㅓㅗ ㅡㅜ ㄱㅋㄲ ㄷㅌㄸ ㅂㅍㅃ ㅅㅆㅈㅊㅉ ㄴㅇㅁ ㄹ ㅎ ㅏ ㅑ ㅕ ㅛ ㅘ ㅝ ㅟ ㅠ ㅢ ㅣ'.split(' ').forEach(function (g) { for (var i = 0; i < g.length; i++) CLS[g[i]] = 1 << clsN; clsN++; });
+  function mask(j) { var m = 0; for (var i = 0; i < j.length; i++) m |= CLS[j[i]] || 0; return m; }
+  function bits(x) { var n = 0; while (x) { x &= x - 1; n++; } return n; }
+  function far(a, b, max) { return bits(a & ~b) > max || bits(b & ~a) > max; }
+
   // ───────────────────────── 별칭 색인
   var index = null, indexVer = -1;
   function getIndex() {
@@ -80,7 +87,7 @@
     });
     Object.keys(m).forEach(function (k) {
       (first[k[0]] || (first[k[0]] = [])).push(k);
-      list.push({ k: k, j: jamo(k), id: m[k] });
+      var jm = jamo(k); list.push({ k: k, j: jm, id: m[k], m: mask(jm) });
     });
     for (var c in first) first[c].sort(function (a, b) { return b.length - a.length; });
     index = { map: m, first: first, list: list }; indexVer = v;
@@ -325,6 +332,21 @@
     return -1;
   }
 
+  // 소리가 max 안에서 가장 가까운 별칭. 말이 자라는 동안 같은 낱말을 다시 재지 않게 기억해 둬요
+  var closeMemo = Object.create(null), closeN = 0, closeOf = null;
+  function closest(idx, j, max) {
+    if (closeOf !== idx || closeN > 4000) { closeMemo = Object.create(null); closeN = 0; closeOf = idx; }
+    if (j in closeMemo) return closeMemo[j];
+    var b = null, jm = mask(j);
+    for (var k = 0; k < idx.list.length; k++) {
+      var a = idx.list[k];
+      if (a.j.length < 5 || Math.abs(a.j.length - j.length) > max || far(jm, a.m, max)) continue;
+      var d = dist(j, a.j, max);
+      if (d <= max && (!b || d < b.d)) b = { id: a.id, d: d };
+    }
+    closeN++; return (closeMemo[j] = b);
+  }
+
   function fuzzyAt(s, i, idx, minEnd) { // i에서 시작하는 1~5단어를 별칭과 비교
     var e = i, best = null;
     for (var w = 0; w < 5; w++) {
@@ -346,14 +368,10 @@
         var j = jamo(key(f[0])), L = j.length;
         if (L < 5) return;
         var max = L < 6 ? .5 : L < 10 ? 1 : L < 16 ? 2 : 3;
-        for (var k = 0; k < idx.list.length; k++) {
-          var a = idx.list[k];
-          if (a.j.length < 5) continue;
-          var d = dist(j, a.j, max);
-          if (d > max) continue;
-          var score = d - L * .25;
-          if (!best || score < best.score) best = { id: a.id, end: f[1], score: score, d: d };
-        }
+        var h = closest(idx, j, max);
+        if (!h) return;
+        var score = h.d - L * .25;
+        if (!best || score < best.score) best = { id: h.id, end: f[1], score: score, d: h.d };
       });
     }
     return best;
@@ -460,7 +478,7 @@
           if (a4 && fz.d > 1 && a4.some(function (x) { return boundary(s, x.end, idx) >= 0 && x.end >= fz.end - 1; })) fz = null;
         }
       }
-      if (fz) { push({ t: 'ex', id: fz.id, unsure: true }, i, fz.end); i = fz.end; continue; }
+      if (fz) { push({ t: 'ex', id: fz.id, unsure: true, fuzz: true }, i, fz.end); i = fz.end; continue; }
       if (ex) { push({ t: 'ex', id: ex.id }, i, ex.nameEnd); i = ex.end; continue; }
       if (al && al[0].key.length >= 3) { // '레그프레스신형머신' — 앞부분은 확실해요
         push({ t: 'ex', id: al[0].id, unsure: true }, i, we); i = we; continue;
@@ -523,7 +541,7 @@
 
   function build(seg) {
     var e = seg.id ? DATA.byId(seg.id) : null, type = e ? e.type : 'weight', cardio = !!e && e.group === '유산소', isT = type === 'time';
-    var un = !!seg.unsure || !e, left = [], Q = [], i, q;
+    var un = !!seg.unsure || !e, gap = false, left = [], Q = [], i, q; // gap: 말하지 않은 칸 (헷갈림 un 과 따로 세요)
     // 1) 단위 → 역할
     var src = seg.q.slice(), hasRep = src.some(function (x) { return x.u === 'r'; });
     var hasTime = src.some(function (x) { return x.u === 'h' || x.u === 'm' || x.u === 'sec'; });
@@ -622,25 +640,26 @@
     }
     flushKs();
     if (count) { // 횟수 없이 세트만 말함
-      un = true;
+      gap = true;
       for (i = 0; i < Math.min(count, 30); i++) add(kNow, null);
     }
-    if (!sets.length) { un = true; if (kNow !== null) add(kNow, null); else add(0, null); }
+    if (!sets.length) { gap = true; if (kNow !== null) add(kNow, null); else add(null, null); }
 
     // 3) 검사
+    var gaps = {};
     if (hadBare >= 4 && roles.join('').indexOf('rr') >= 0) un = true;
     var out = sets.map(function (o) {
       var r = o.reps, t = o.sec, k = o.kg;
-      if (o.nokg && type === 'weight') un = true;
+      if (o.nokg && type === 'weight') gap = gaps.kg = true;
       if (r !== null && (r % 1 || r < 1)) { un = true; r = r >= 1 ? Math.floor(r) : null; }
-      if (isT ? t === null : r === null && t === null) un = true;
+      if (isT ? t === null : r === null && t === null) gap = gaps[isT ? 'sec' : 'reps'] = true;
       if (r > 100 || k > 500 || (r > 50 && k > 0) || t > 14400 || t === 0) un = true;
       if (k > 0 && k < 1) un = true;
       if (e && e.assist && k > 0) k = -k;
       return { kg: k, reps: r, sec: t };
     });
     if (out.length > 20) un = true;
-    return { sets: out, unsure: un, left: left };
+    return { sets: out, unsure: un || gap, doubt: un, gaps: gaps, setSaid: out.length > 1 || Q.some(function (x) { return x.r === 's'; }), left: left };
   }
 
   // ───────────────────────── 본체
@@ -649,10 +668,22 @@
   // '가슴 루틴 불러와', '하체 하는 날 루틴 시작하자', '루틴 불러와 줘'. 문장 전체가 이 말일 때만 알아들어요
   var ROUTINE = /^\s*(.*?)\s*루틴\s*(?:을|를|으로|좀)?\s*(?:좀\s*)?(?:불러\s*(?:와|오기|오자|줘|봐)?|가져\s*와|꺼내|열어|시작(?:해|하자|할게|할래)?|켜)\s*(?:줘|줄래|주세요|줘요|요|봐)?\s*[.!?]*\s*$/;
   var ROUTINE_PRE = /^(?:(?:오늘은|오늘|자|음|그럼|이제|내|저장한|만들어\s*둔)(?=\s|$)\s*)+/;
+  // 만들어 둔 루틴 이름을 그대로 부르면 '루틴'이라는 말이 없어도 알아들어요. '가슴 하는 날 불러와', '가슴 불러와'
+  var CALL = /\s*(?:좀\s*)?(?:불러\s*(?:와|오기|오자|줘|봐)|가져\s*와|꺼내|열어|시작(?:해|하자|할게|할래)?)\s*(?:줘|줄래|주세요|줘요|요|봐)?\s*[.!?]*\s*$/;
+  function ownRoutine(text, names) {
+    var t = String(text || '').replace(ROUTINE_PRE, ''), m = CALL.exec(t); if (!m || !m.index || !names || !names.length) return null;
+    function k(x) { return String(x).toLowerCase().replace(/[\s.,!?]+/g, ''); }
+    var full = k(t.slice(0, m.index)), said = full.replace(/(?:을|를|으로|로)$/, ''), i, bare = function (x) { return k(x).replace(/루틴$/, ''); }, core = function (x) { return bare(x).replace(/(?:하는)?날$/, ''); };
+    if (!said) return null;
+    for (i = 0; i < names.length; i++) if (k(names[i]) === said || k(names[i]) === full) return names[i];
+    for (i = 0; i < names.length; i++) if (bare(names[i]) && bare(names[i]) === bare(said)) return names[i];
+    var c = names.filter(function (n) { return core(n) && core(n) === core(said); }); return c.length === 1 ? c[0] : null;
+  }
   function parse(text, ctx) {
     ctx = ctx || {};
     var today = ctx.today || localToday(), idx = getIndex(), command = null;
     var raw = clean(text), s;
+    var own = ownRoutine(text, ctx.routines); if (own) return { items: [], leftovers: '', command: 'routine', name: own };
     var rt = ROUTINE.exec(raw); if (rt && (rt[1] || '').length <= 24 && !/[,，]|(?:kg|킬로|세트|회)/.test(rt[1] || '')) return { items: [], leftovers: '', command: 'routine', name: (rt[1] || '').replace(ROUTINE_PRE, '').trim() };
     var us = UNDOS1.exec(raw) || UNDOS2.exec(raw), count = null, um;
     if (us) { command = 'undoSet'; count = us[1] ? UN[us[1]] || Math.max(1, +us[1]) : 1; raw = raw.slice(0, us.index) + ' ' + raw.slice(us.index + us[0].length); if (!raw.trim()) return { items: [], leftovers: '', command: command, count: count }; }
@@ -662,7 +693,7 @@
     var T = tokenize(s, raw, today, idx), segs = [], left = [], cur = null, date = null, firstDate = null, dateBad = false;
     var pend = [], mods = [], i, t, hint = null, total = false, bodyw = false, neg = false;
 
-    function open(o) { cur = { id: o.id, raw: o.raw, q: [], date: date, unsure: o.unsure, lead: o.lead }; segs.push(cur); if (dateBad) cur.unsure = true; if (bodyw) { cur.bodyw = true; bodyw = false; } }
+    function open(o) { cur = { id: o.id, raw: o.raw, q: [], date: date, unsure: o.unsure, fuzz: o.fuzz, lead: o.lead }; segs.push(cur); if (dateBad) cur.unsure = cur.odd = true; if (bodyw) { cur.bodyw = true; bodyw = false; } }
     function dumpPend() { pend.forEach(function (w) { left.push(w.text); }); pend = []; }
 
     for (i = 0; i < T.length; i++) {
@@ -693,14 +724,14 @@
         dumpPend();
         if (neg && cur && !cur.q.length) segs.pop();
         neg = false;
-        open({ id: t.id, raw: pre.concat(t.text).join(' '), unsure: t.unsure || ask });
+        open({ id: t.id, raw: pre.concat(t.text).join(' '), unsure: t.unsure || ask, fuzz: t.fuzz && !ask });
         hint = null; continue;
       }
       // 숫자
       if (pend.length) {
         var last = pend[pend.length - 1];
         if (cur && !cur.q.length && !cur.lead) { // '벤치 스트릭트하게 60'
-          if (pend.some(function (w) { return !w.comment && !w.body && !MOD_SAFE.test(w.w); })) cur.unsure = true;
+          if (pend.some(function (w) { return !w.comment && !w.body && !MOD_SAFE.test(w.w); })) cur.unsure = cur.odd = true;
           dumpPend();
         } else if (last.comment) dumpPend();
         else {
@@ -714,7 +745,7 @@
       }
       if (!cur) open({ id: ctx.lastEx && DATA.byId(ctx.lastEx) ? ctx.lastEx : null, raw: '', lead: true });
       if (neg) { // '60 아니 70킬로'
-        for (var z = cur.q.length - 1; z >= 0; z--) if (cur.q[z].u === t.u || !t.u || !cur.q[z].u) { cur.q.splice(z, 1); cur.unsure = true; break; }
+        for (var z = cur.q.length - 1; z >= 0; z--) if (cur.q[z].u === t.u || !t.u || !cur.q[z].u) { cur.q.splice(z, 1); cur.unsure = cur.odd = true; break; }
         neg = false;
       }
       if (bodyw && !cur.q.length) { cur.bodyw = true; bodyw = false; }
@@ -749,13 +780,14 @@
     });
 
     var items = merged.map(function (g) {
-      var sets = [], un = false;
+      var sets = [], un = false, dbt = false, gaps = {}, ss = false, fuzz = false, rest = false;
       g.parts.forEach(function (p) {
         var b = build(p);
-        sets = sets.concat(b.sets); un = un || b.unsure; left = left.concat(b.left);
+        sets = sets.concat(b.sets); un = un || b.unsure; dbt = dbt || b.doubt; if (p.fuzz) { fuzz = true; rest = rest || build(Object.assign({}, p, { unsure: !!p.odd })).doubt; } else rest = rest || b.doubt; ss = ss || b.setSaid; for (var gk in b.gaps) gaps[gk] = true; left = left.concat(b.left);
       });
-      if (g.date > today || /(?:^|\s)(?:내일|모레)/.test(raw)) un = true;
-      return { ex: g.id, rawName: g.raw || (g.id ? DATA.byId(g.id).name : ''), sets: sets, date: g.date, dateSaid: g.said, unsure: un };
+      if (g.date > today || /(?:^|\s)(?:내일|모레)/.test(raw)) un = dbt = rest = true;
+      return { ex: g.id, rawName: g.raw || (g.id ? DATA.byId(g.id).name : ''), sets: sets, date: g.date, dateSaid: g.said, unsure: un,
+        doubt: dbt, nameOnly: fuzz && !rest, gaps: gaps, setSaid: ss || sets.length > 1, named: !!g.raw }; // listen.js가 써요: 헷갈림 / 안 말한 칸 / 세트 수를 말했는지 / 운동 이름을 말했는지
     });
 
     // '벤치 마지막 세트 지워줘' — 그 운동의 마지막 세트
@@ -771,7 +803,41 @@
     return out;
   }
 
-  var api = { parse: parse };
+  // ───────────────────────── listen.js가 쓰는 도구
+  // 글 전체가 숫자 하나일 때만 그 값
+  function number(text) {
+    var t = clean(text).trim(), n = t && numAt(t, 0);
+    return n && n.end === t.length ? n.v : null;
+  }
+  // 소리가 가까운 운동 n개. [{id, d}] d는 0(같음)~1(전혀 다름)
+  var nearMemo = Object.create(null), nearVer = -1;
+  function near(name, n) {
+    var idx = getIndex(), k = key(name), j = jamo(k), by = {}, out = [];
+    if (nearVer !== indexVer) { nearMemo = Object.create(null); nearVer = indexVer; }
+    if (!nearMemo[k]) {
+      idx.list.forEach(function (a) {
+        var L = Math.max(j.length, a.j.length), d = dist(j, a.j, Math.floor(L * .75)) / L;
+        if (d < .72 && (!(a.id in by) || d < by[a.id])) by[a.id] = d;
+      });
+      for (var id in by) out.push({ id: id, d: by[id] });
+      nearMemo[k] = out.sort(function (a, b) { return a.d - b.d; }).slice(0, 6);
+    }
+    return nearMemo[k].slice(0, n || 3);
+  }
+  // 이 말이 다른 운동 이름의 앞부분이기도 한지 ('인클라인' → '인클라인 덤벨프레스'). 말하는 중에만 써요
+  function opens(name, id) {
+    var k = key(name); return getIndex().list.some(function (a) { return a.id !== id && a.k.length > k.length && a.k.indexOf(k) === 0; });
+  }
+
+  // 말하는 중인 이름의 앞부분으로 짐작: 가장 짧은 별칭의 운동 ('벤치프' → 벤치프레스)
+  function guess(name) {
+    var k = key(name), b = null; if (k.length < 2) return null;
+    (getIndex().first[k[0]] || []).forEach(function (a) { if (a.indexOf(k) === 0 && (!b || a.length < b.length)) b = a; });
+    return b && index.map[b];
+  }
+  // 별칭과 똑같은 이름이면 그 운동 id
+  function known(name) { return getIndex().map[key(name)] || null; }
+  var api = { parse: parse, number: number, known: known, guess: guess, near: near, opens: opens, jamo: jamo, dist: dist };
   root.GymParser = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

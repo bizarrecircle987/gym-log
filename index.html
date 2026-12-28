@@ -20,49 +20,52 @@
 
   <main id="v-log" class="view">
     <div class="scroller" id="logscroll">
-      <header class="hero log">
-        <div class="r1"><h1><button id="d-pick" aria-label="날짜 고르기"><span id="d-main"></span></button></h1><p id="d-cnt"></p></div>
-        <div class="r2"><button id="d-prev" class="ic" aria-label="하루 전"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><p><span id="d-full"></span><span id="d-sub"></span></p><button id="d-next" class="ic" aria-label="하루 뒤"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button><span class="gap"></span><button class="ic th" data-act="theme"><svg class="mo" viewBox="0 0 24 24"><path d="M20 14.500A8.500 8.500 0 019.500 4a8.500 8.500 0 1010.500 10.500z"/></svg><svg class="su" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400"/></svg></button><button class="ic" data-act="settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M3 7h8M17 7h4M3 17h4M13 17h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button></div>
+      <header class="top log">
+        <h1><button id="d-pick"><span id="d-main"></span><span class="dt"><span id="d-full"></span><svg class="dn" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5l6 6 6-6"/></svg></span></button></h1>
+        <p id="d-cnt"></p>
+        <div class="end"><span id="d-sub"></span><button id="d-now" class="btn line sm" hidden>오늘로</button><button class="ic" data-act="settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M3 7h8M17 7h4M3 17h4M13 17h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button></div>
       </header>
       <p id="notice" role="status" hidden></p>
       <div id="day"></div>
     </div>
-    <section id="composer" aria-label="운동 적기">
-      <p id="mic-msg" role="status" hidden></p>
-      <div id="write" hidden>
-        <label class="sr" for="draft">오늘 한 운동</label>
-        <textarea id="draft" rows="1" autocomplete="off" placeholder="예) 벤치 60에 10개 3세트"></textarea>
-        <div class="keys"><button id="b-close" class="btn line">닫기</button><button id="b-write" class="btn act grow">적기</button></div>
-      </div>
-      <div id="dock">
-        <div class="left"><button id="b-type">글로 적기</button><button id="b-add" data-act="manual">골라서 적기</button></div>
-        <button id="b-mic" aria-label="말로 적기" aria-pressed="false"></button>
-      </div>
-    </section>
   </main>
 
   <main id="v-graph" class="view" hidden><div class="scroller" id="graph"></div></main>
 
   <main id="v-body" class="view" hidden>
     <div class="scroller" id="bodyscroll">
-      <header class="hero"><div class="tx"><h1 id="b-head"></h1></div><div class="tools"><button class="ic th" data-act="theme"><svg class="mo" viewBox="0 0 24 24"><path d="M20 14.500A8.500 8.500 0 019.500 4a8.500 8.500 0 1010.500 10.500z"/></svg><svg class="su" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400"/></svg></button><button class="ic" data-act="settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M3 7h8M17 7h4M3 17h4M13 17h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button></div></header>
-      <div class="bar1"><button class="per" data-act="period"></button><button class="per" data-act="guide">운동 찾아보기</button></div>
+      <header class="top" id="b-top"></header>
+      <div id="b-per"></div>
       <div id="stage" class="stage"><div id="rig">
         <div id="b3d"></div>
         <div id="b3d-msg" role="status"></div>
-        <button id="fb" hidden></button>
+        <button id="fb" class="btn line sm" hidden></button>
       </div></div>
       <div id="muscle"></div>
     </div>
   </main>
 
   <div id="rest" hidden></div>
-  <nav id="tabs" aria-label="화면"><button data-tab="log"><span>기록</span></button><button data-tab="graph"><span>그래프</span></button><button data-tab="body"><span>몸</span></button></nav>
+  <section id="composer" aria-label="운동 적기">
+    <p id="mic-msg" role="status" hidden></p>
+    <div id="write" hidden>
+      <p id="w-live" aria-live="polite"></p>
+      <label class="sr" for="draft">오늘 한 운동</label>
+      <textarea id="draft" rows="1" autocomplete="off" placeholder="벤치프레스 60kg 10회 3세트"></textarea>
+      <div class="keys"><button id="b-close" class="btn line">닫기</button><button id="b-write" class="btn act grow">적기</button></div>
+    </div>
+    <div id="dock">
+      <div class="left"><button id="b-type">글로 적기</button><button id="b-add" data-act="manual">골라 적기</button><button id="b-rt" data-act="routines">루틴</button></div>
+      <button id="b-mic" aria-label="말로 적기" aria-pressed="false"></button>
+    </div>
+  </section>
+  <nav id="tabs" aria-label="화면"><button data-tab="log">기록</button><button data-tab="graph">그래프</button><button data-tab="body">몸</button></nav>
 </div>
 <div id="toast" popover="manual" role="status"><span></span><button type="button" hidden>되돌리기</button></div>
 <noscript>이 앱은 자바스크립트가 켜져 있어야 써요.</noscript>
 <script src="js/data.js"></script>
 <script src="js/parser.js"></script>
+<script src="js/listen.js"></script>
 <script src="js/stats.js"></script>
 <script src="js/calc.js"></script>
 <script src="js/body3d.js"></script>

@@ -31,7 +31,7 @@ function step() {
   if (s && s.hold == null) {
     var over = Date.now() - s.end;
     if (over > KEEP) { s = null; write(); clearInterval(tick); }
-    else if (over >= 0 && !s.rang) { s.rang = true; write(); if (over < LATE) ring(); }
+    else if (over >= 0 && !s.rang && !(document.hidden && over < 1200)) { var end = s.end, o = read(); if (o && o.end === end && o.rang) s.rang = true; else { s.rang = true; if (over < LATE) once(); write(); } } // 보이는 창이 먼저 울려요
   }
   awake(); paint(view());
 }
@@ -48,6 +48,11 @@ function beep() {
   });
 }
 function buzz() { try { if (navigator.vibrate) navigator.vibrate([250, 120, 250, 120, 500]); } catch (e) { } }
+/* 창을 여러 개 열어 둬도 하나만 울려요. 자물쇠를 잡은 창만 울리고, 다른 창이 '울렸음'을 읽을 때까지 잡고 있어요 */
+function once() {
+  if (!navigator.locks) return ring();
+  try { navigator.locks.request('gym-ring', { ifAvailable: true }, function (l) { if (!l) return; ring(); return new Promise(function (r) { setTimeout(r, 3000); }); }).catch(ring); } catch (e) { ring(); }
+}
 function ring() { var c = cfg(); if (c.sound) beep(); if (c.vib) buzz(); }
 /* 쉬는 동안 화면 켜 두기 (끝나고 20초까지). 화면이 가려지면 저절로 풀려서, 돌아오면 다시 부탁해요 */
 function awake() {
