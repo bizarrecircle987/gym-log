@@ -8,6 +8,10 @@
  *   - Head, hands, feet and the glutes are extra smooth-blended volumes.
  *   The surface is meshed once for the half x>=0 (surface nets), cut exactly along the muscle borders,
  *   mirrored, and split into one mesh per muscle id. To restyle anatomy edit the tables, nothing else.
+ *
+ * Part view (setParts)
+ *   The finished surface is also cut by the planes in CUTS into body segments. Every plane gets a flat closing cap.
+ *   A mesh keeps its triangles sorted by segment, so showing a part = drawing one or two index ranges, no new geometry.
  */
 (function () {
   'use strict';
@@ -139,6 +143,55 @@
   // neutral relief: shin muscle, kneecap
   patch('leg', '', 0.007, 0.034, 0, [[8, 0.450], [50, 0.455], [80, 0.400], [76, 0.290], [50, 0.170], [10, 0.120], [-2, 0.200], [2, 0.330]]);
   patch('leg', '', 0.010, 0.030, 0, [[0, 0.550], [24, 0.534], [30, 0.500], [14, 0.462], [-12, 0.460], [-28, 0.498], [-22, 0.534]]);
+
+  /* ---------- body segments ---------- */
+  var GROUPS = {
+    '가슴': ['chest_upper', 'chest_mid', 'chest_lower'],
+    '등': ['traps_upper', 'traps_mid', 'traps_lower', 'rhomboids', 'lats_upper', 'lats_lower', 'erectors', 'rotator_cuff'],
+    '어깨': ['delt_front', 'delt_side', 'delt_rear'],
+    '팔': ['biceps', 'brachialis', 'triceps_long', 'triceps_lateral', 'forearm_flexors', 'forearm_extensors'],
+    '코어': ['abs_upper', 'abs_lower', 'obliques'], '엉덩이': ['glute_max', 'glute_med'],
+    '다리': ['quads_rectus', 'quads_lateral', 'quads_medial', 'hamstrings', 'adductors', 'calves_gastro', 'calves_soleus']
+  };
+  // segments along the trunk and legs, top to bottom, then along the arm. Neighbours touch, so any run of them is one piece.
+  var HEAD = 0, THORAX = 1, RIBS = 2, ABDOMEN = 3, HIP_A = 4, HIP_B = 5, BUTTOCK = 6, THIGH = 7, SHANK = 8, SHOULDER = 9, UPPER_ARM = 10, FOREARM = 11, NSEG = 12;
+  // cutting planes: [segment above, below, a, b, c, d] keep "above" where a*x + b*y + c*z > d  (x>=0 half, mirrored)
+  var CUTS = [
+    [HEAD, THORAX, 0, 1, 0.42, 1.571], [THORAX, RIBS, 0, 1, 0, 1.268], [RIBS, ABDOMEN, 0, 1, 0, 1.215], [ABDOMEN, HIP_A, 0, 1, 0, 1.042],
+    [HIP_A, HIP_B, 0, 1, -0.25, 0.965], [HIP_B, BUTTOCK, -0.55, 1, 0, 0.845], [BUTTOCK, THIGH, 0, 1, 0, 0.735], [THIGH, SHANK, 0, 1, 0, 0.455],
+    [SHOULDER, UPPER_ARM, -0.22, 1, 0, 1.200], [UPPER_ARM, FOREARM, -0.17, 1, 0, 1.068]];
+  // parts arm from trunk; both are always shown together where they meet, so this one needs no cap
+  var ARMHOLE = [SHOULDER, THORAX, 1, 0.133, 0, 0.3585];
+  var REACH = {}; // muscle → [first, last] trunk segment, or [arm segment]
+  (function () {
+    function r(ids, v) { ids.split(' ').forEach(function (i) { REACH[i] = v; }); }
+    r('chest_upper chest_mid chest_lower traps_upper traps_mid rhomboids rotator_cuff', [THORAX, RIBS]);
+    r('traps_lower lats_upper', [THORAX, ABDOMEN]); r('lats_lower', [THORAX, HIP_A]);
+    r('erectors', [ABDOMEN, HIP_A]); // legs + lower back: the waist is enough, no untrained chest and arms
+    r('abs_upper abs_lower obliques', [RIBS, HIP_B]); r('glute_max glute_med', [HIP_A, BUTTOCK]);
+    r('quads_rectus quads_lateral quads_medial hamstrings adductors', [HIP_A, THIGH]); r('calves_gastro calves_soleus', [HIP_A, SHANK]);
+    r('delt_front delt_side delt_rear', [SHOULDER]); r('biceps brachialis triceps_long triceps_lateral', [UPPER_ARM]); r('forearm_flexors forearm_extensors', [FOREARM]);
+  })();
+  function expand(parts) { // groups and ids → {id:true}
+    var o = {};
+    (Array.isArray(parts) ? parts : [parts]).forEach(function (p) { if (GROUPS[p]) GROUPS[p].forEach(function (i) { o[i] = true; }); else if (REACH[p]) o[p] = true; });
+    return o;
+  }
+  // smallest connected run of segments that holds every wanted muscle; trunk and arm both are ranges
+  function segmentsFor(ids) {
+    var a = 99, b = -1, arm = -1, all = true;
+    IDS.forEach(function (i) {
+      if (!ids[i]) { all = false; return; }
+      var r = REACH[i];
+      if (r.length === 1) { arm = Math.max(arm, r[0]); a = Math.min(a, THORAX); b = Math.max(b, RIBS); } // arms meet at the upper torso
+      else { a = Math.min(a, r[0]); b = Math.max(b, r[1]); }
+    });
+    if (b < 0) return { a: HEAD, b: SHANK, arm: FOREARM };
+    if (all || (arm === FOREARM && b === SHANK)) a = HEAD; // everything from hand to foot: complete the figure
+    if (a <= THORAX && arm < SHOULDER) arm = SHOULDER; // an upper torso always keeps its shoulder caps: a cut through the armpit never looks clean
+    return { a: a, b: b, arm: arm };
+  }
+  function inSeg(r, s) { return s < SHOULDER ? s >= r.a && s <= r.b : s <= r.arm; }
 
   /* ---------- compile tables ---------- */
   var LUT = 0.002, D2R = Math.PI / 180;
@@ -345,12 +398,13 @@
       for (k = bz; k < Math.min(nz, bz + B); k++) for (j = by; j < Math.min(ny, by + B); j++) for (i = bx; i < Math.min(nx, bx + B); i++)
         val[i + j * sx + k * sxy] = deep ? -1 : f(X0 + i * h, Y0 + j * h, Z0 + k * h, false);
     }
-    var pos = [], nor = [], ao = [], sc = [], fib = [], lab = [], gap = [];
+    var pos = [], nor = [], ao = [], sc = new Float64Array(26000 * NL), fib = new Float32Array(26000 * NL), lab = [], gap = [];
     var E = 0.0022, tmpS = new Float64Array(NL), gs = [new Float64Array(NL), new Float64Array(NL), new Float64Array(NL), new Float64Array(NL)];
     var TET = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]];
+    function room(a, id) { if ((id + 1) * NL <= a.length) return a; var b = new a.constructor(a.length * 2); b.set(a); return b; }
     function addVertex(x, y, z, mid, force) { // projects to the surface, stores everything a vertex needs
       var it, q, gx, gy, gz, v, l, n;
-      for (it = 0; it < 3; it++) {
+      for (it = force ? 1 : 0; it < 3; it++) { // cut points already lie almost on the surface
         gx = gy = gz = 0; var sum = 0;
         for (q = 0; q < 4; q++) {
           v = f(x + TET[q][0] * E, y + TET[q][1] * E, z + TET[q][2] * E, it === 2);
@@ -379,7 +433,7 @@
         l = Math.sqrt(hx * hx + hy * hy + hz * hz) / (4 * E);
         gd = Math.min(0.05, (tmpS[b2] - tmpS[b1]) / Math.max(0.15, l));
       }
-      for (n = 0; n < NL; n++) { sc.push(tmpS[n]); fib.push(F.U[n]); }
+      sc = room(sc, id); fib = room(fib, id); sc.set(tmpS, id * NL); fib.set(F.U, id * NL);
       var o1 = f(x + gx * 0.010, y + gy * 0.010, z + gz * 0.010, false) / 0.010, o2 = f(x + gx * 0.035, y + gy * 0.035, z + gz * 0.035, false) / 0.035;
       pos.push(x, y, z); nor.push(gx, gy, gz); lab.push(b1); gap.push(gd);
       ao.push(Math.max(0, Math.min(1, 0.55 * o1 + 0.45 * o2)));
@@ -447,36 +501,130 @@
       var m1 = split(p0, p1), m2 = split(p2, p0);
       out[l0].push(p0, m1, m2); out[l1].push(m1, p1, p2, m1, p2, m2);
     }
-    // per label geometry, mirrored
-    var total = 0, meshes = out.map(function (idx, L) {
-      var map = new Map(), n = 0, list = [], ii = new Uint16Array(idx.length * 2);
-      idx.forEach(function (v) { if (!map.has(v)) { map.set(v, n++); list.push(v); } });
-      var Pp = new Float32Array(n * 6), N = new Float32Array(n * 6), D = new Float32Array(n * 6);
-      list.forEach(function (v, i) {
+    // cut along the segment planes; every cut also yields its cap outline
+    function lerpVertex(p, q, t) {
+      var id = pos.length / 3, u = 1 - t, x, y, z, l;
+      pos.push(pos[p * 3] * u + pos[q * 3] * t, pos[p * 3 + 1] * u + pos[q * 3 + 1] * t, pos[p * 3 + 2] * u + pos[q * 3 + 2] * t);
+      x = nor[p * 3] * u + nor[q * 3] * t; y = nor[p * 3 + 1] * u + nor[q * 3 + 1] * t; z = nor[p * 3 + 2] * u + nor[q * 3 + 2] * t; l = Math.sqrt(x * x + y * y + z * z) || 1;
+      nor.push(x / l, y / l, z / l); gap.push(gap[p] * u + gap[q] * t); ao.push(ao[p] * u + ao[q] * t);
+      fib = room(fib, id); for (var n = 0; n < NL; n++) fib[id * NL + n] = fib[p * NL + n] * u + fib[q * NL + n] * t;
+      return id;
+    }
+    function isArm(v) { var x = pos[v * 3], y = pos[v * 3 + 1]; return y < 1.235 ? x > 0.2 : x + ARMHOLE[3] * y > ARMHOLE[5]; }
+    // pieces: [label, segment above-part, triangles]; first the armhole, then the trunk planes and the arm planes
+    var pieces = out.map(function (idx, L) { return { L: L, s: HEAD, t: idx }; }), caps = [];
+    function slice(cutDef, applies, top, rest) {
+      var A = cutDef[2], Bb = cutDef[3], C = cutDef[4], D = cutDef[5], nl = Math.sqrt(A * A + Bb * Bb + C * C), g = {}, made = {}, next = new Map(), res = [];
+      A /= nl; Bb /= nl; C /= nl; D /= nl;
+      function side(v) {
+        var q = g[v]; if (q !== undefined) return q;
+        q = A * pos[v * 3] + Bb * pos[v * 3 + 1] + C * pos[v * 3 + 2] - D;
+        if (cutDef === ARMHOLE && pos[v * 3 + 1] < 1.235) return g[v] = isArm(v) ? 1 : -1;
+        if (Math.abs(q) < 0.0028) { // pull near vertices onto the plane, no slivers
+          if (pos[v * 3] === 0) { pos[v * 3 + 1] -= q * Bb; pos[v * 3 + 2] -= q * C; } else { pos[v * 3] -= q * A; pos[v * 3 + 1] -= q * Bb; pos[v * 3 + 2] -= q * C; }
+          q = 0;
+        }
+        return g[v] = q;
+      }
+      function cutE(p, q) { var k = p < q ? p * 1e6 + q : q * 1e6 + p; if (made[k] === undefined) { made[k] = lerpVertex(p, q, g[p] / (g[p] - g[q])); g[made[k]] = 0; } return made[k]; }
+      function edge(p, q) { if (g[p] === 0 && g[q] === 0) { if (next.get(q) === p) next.delete(q); else next.set(p, q); } }
+      pieces.forEach(function (pc) {
+        if (!applies(pc)) { res.push(pc); return; }
+        var up = [], dn = [], t = pc.t;
+        function add(list, p, q, r) { if (p === q || q === r || p === r) return; list.push(p, q, r); if (list === up) { edge(p, q); edge(q, r); edge(r, p); } }
+        for (var i = 0; i < t.length; i += 3) {
+          var p = t[i], q = t[i + 1], r = t[i + 2], a = side(p), b = side(q), c = side(r), w;
+          if (a >= 0 && b >= 0 && c >= 0 && a + b + c > 0) { add(up, p, q, r); continue; }
+          if (a <= 0 && b <= 0 && c <= 0) { dn.push(p, q, r); continue; }
+          if (a === 0 || b === 0 || c === 0) { // one vertex on the plane
+            while (a !== 0) { w = p; p = q; q = r; r = w; w = a; a = b; b = c; c = w; }
+            w = cutE(q, r); if (b > 0) { add(up, p, q, w); dn.push(p, w, r); } else { dn.push(p, q, w); add(up, p, w, r); } continue;
+          }
+          while ((b > 0) !== (c > 0)) { w = p; p = q; q = r; r = w; w = a; a = b; b = c; c = w; } // p alone on its side
+          var e1 = cutE(p, q), e2 = cutE(r, p);
+          if (a > 0) { add(up, p, e1, e2); dn.push(e1, q, r, e1, r, e2); } else { dn.push(p, e1, e2); add(up, e1, q, r); add(up, e1, r, e2); }
+        }
+        if (up.length) res.push({ L: pc.L, s: top, t: up });
+        if (dn.length) res.push({ L: pc.L, s: rest, t: dn });
+      });
+      pieces = res;
+      // chain the outline into loops, fan each from its middle
+      var cap = { p: [], i: [], d: [] }, starts = new Set(next.keys());
+      next.forEach(function (v) { starts.delete(v); });
+      function walk(v0) {
+        var loop = [v0], v = next.get(v0), open = true; next.delete(v0);
+        while (v !== undefined) { if (v === v0) { open = false; break; } loop.push(v); var w = next.get(v); next.delete(v); v = w; }
+        if (loop.length < 6) return;
+        var c = [0, 0, 0], k, m = loop.length, base = cap.p.length / 3, R = 1;
+        loop.forEach(function (v) { for (k = 0; k < 3; k++) c[k] += pos[v * 3 + k] / m; });
+        if (open) { c[2] = (pos[loop[0] * 3 + 2] + pos[loop[m - 1] * 3 + 2]) / 2; c[0] = 0; c[1] = (pos[loop[0] * 3 + 1] + pos[loop[m - 1] * 3 + 1]) / 2; }
+        loop.forEach(function (v) { R = Math.min(R, Math.hypot(pos[v * 3] - c[0], pos[v * 3 + 1] - c[1], pos[v * 3 + 2] - c[2])); });
+        cap.p.push(c[0], c[1], c[2]); cap.d.push(R);
+        loop.forEach(function (v) { cap.p.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]); cap.d.push(0); });
+        for (k = 0; k < (open ? m - 1 : m); k++) cap.i.push(base, base + 1 + (k + 1) % m, base + 1 + k);
+      }
+      Array.from(starts).forEach(function (v) { if (next.has(v)) walk(v); });
+      while (next.size) walk(next.keys().next().value);
+      if (cutDef !== ARMHOLE) caps.push({ a: cutDef[0], b: cutDef[1], n: [A, Bb, C], p: cap.p, i: cap.i, d: cap.d });
+    }
+    slice(ARMHOLE, function () { return true; }, SHOULDER, HEAD);
+    CUTS.forEach(function (c) { slice(c, function (pc) { return pc.s === c[0]; }, c[0], c[1]); });
+    // per label geometry, triangles sorted by segment, mirrored
+    var total = 0, meshes = out.map(function (_, L) {
+      var mine = pieces.filter(function (p) { return p.L === L; }).sort(function (a, b) { return a.s - b.s; });
+      var map = new Map(), n = 0, list = [], cnt = 0, at = 0, start = new Array(NSEG + 1).fill(0);
+      mine.forEach(function (pc) { cnt += pc.t.length; pc.t.forEach(function (v) { var k = v * NSEG + pc.s; if (!map.has(k)) { map.set(k, n++); list.push(k); } }); });
+      var Pp = new Float32Array(n * 6), N = new Float32Array(n * 6), D = new Float32Array(n * 8), ii = n * 2 > 65535 ? new Uint32Array(cnt * 2) : new Uint16Array(cnt * 2);
+      list.forEach(function (k, i) {
+        var sg0 = k % NSEG, v = (k - sg0) / NSEG;
         for (var s = 0; s < 2; s++) {
-          var o = (i + s * n) * 3, sg = s ? -1 : 1;
+          var o = (i + s * n) * 3, sg = s ? -1 : 1, o4 = (i + s * n) * 4;
           Pp[o] = pos[v * 3] * sg; Pp[o + 1] = pos[v * 3 + 1]; Pp[o + 2] = pos[v * 3 + 2];
           N[o] = nor[v * 3] * sg; N[o + 1] = nor[v * 3 + 1]; N[o + 2] = nor[v * 3 + 2];
-          D[o] = gap[v]; D[o + 1] = ao[v]; D[o + 2] = fib[v * NL + L];
+          D[o4] = gap[v]; D[o4 + 1] = ao[v]; D[o4 + 2] = fib[v * NL + L]; D[o4 + 3] = sg0;
         }
       });
-      for (var i = 0; i < idx.length; i += 3) {
-        var a = map.get(idx[i]), b = map.get(idx[i + 1]), c = map.get(idx[i + 2]), o = idx.length + i;
-        ii[i] = a; ii[i + 1] = b; ii[i + 2] = c; ii[o] = a + n; ii[o + 1] = c + n; ii[o + 2] = b + n;
+      for (var s = 0; s < NSEG; s++) {
+        start[s] = at;
+        mine.forEach(function (pc) {
+          if (pc.s !== s) return;
+          for (var m = 0; m < 2; m++) for (var i = 0; i < pc.t.length; i += 3) {
+            var a = map.get(pc.t[i] * NSEG + s), b = map.get(pc.t[i + 1] * NSEG + s), c = map.get(pc.t[i + 2] * NSEG + s);
+            ii[at++] = a + m * n; ii[at++] = (m ? c : b) + m * n; ii[at++] = (m ? b : c) + m * n;
+          }
+        });
       }
-      total += ii.length / 3;
-      return { p: Pp, n: N, d: D, i: ii };
+      start[NSEG] = at; total += cnt * 2 / 3;
+      return { p: Pp, n: N, d: D, i: ii, seg: start };
     });
-    return { meshes: meshes, triangles: total };
+    caps.forEach(function (c) { // mirror; both faces are drawn, so winding only has to be consistent
+      var n = c.p.length / 3, ni = c.i.length, i, p = new Float32Array(n * 6), N = new Float32Array(n * 6), d = new Float32Array(n * 2), ix = new Uint16Array(ni * 2);
+      for (i = 0; i < n * 2; i++) {
+        var v = i % n, sg = i < n ? 1 : -1;
+        p.set([c.p[v * 3] * sg, c.p[v * 3 + 1], c.p[v * 3 + 2]], i * 3); N.set([c.n[0] * sg, c.n[1], c.n[2]], i * 3); d[i] = c.d[v];
+      }
+      for (i = 0; i < ni; i += 3) ix.set([c.i[i], c.i[i + 1], c.i[i + 2]], i), ix.set([c.i[i] + n, c.i[i + 2] + n, c.i[i + 1] + n], ni + i);
+      c.p = p; c.nn = N; c.d = d; c.i = ix;
+    });
+    // which share of each muscle faces the camera, from slightly left of front and of back
+    var face = {}, dirs = [[Math.sin(YAW34), Math.cos(YAW34)], [Math.sin(Math.PI + YAW34), Math.cos(Math.PI + YAW34)]];
+    IDS.forEach(function (id, L) {
+      var g = meshes[L], w = [0, 0], tot = 0;
+      for (var i = 0; i < g.p.length; i += 3) { tot++; for (var k = 0; k < 2; k++) w[k] += Math.max(0, g.n[i] * dirs[k][0] + g.n[i + 2] * dirs[k][1]); }
+      face[id] = [w[0] / tot, w[1] / tot];
+    });
+    return { meshes: meshes, triangles: total, caps: caps, face: face };
   }
+  var YAW34 = -0.42; // resting three-quarter angle
   var cache = null;
 
   /* ---------- viewer ---------- */
+  // levels rise evenly in lightness (light theme: darker = more, dark theme: brighter = more), so they survive red-green colour blindness
   var COLORS = {
-    light: { lv: ['#c9ccd1', '#ffd0a6', '#ff9a4d', '#f2541b', '#b3140c'], base: '#e4e2df', seam: '#43312f', outline: '#14161a', dim: '#eceded',
-      hemi: ['#ffffff', '#b9b4b0', 2.05], key: 1.75, fill: 0.35, rim: 0.7 },
-    dark: { lv: ['#434852', '#8a4e2c', '#c4651c', '#ff9c4e', '#ff3b30'], base: '#33363d', seam: '#08090b', outline: '#ffffff', dim: '#191b1f',
-      hemi: ['#e8ecff', '#3b3a40', 1.9], key: 2.0, fill: 0.35, rim: 2.4 }
+    light: { levels: ['#d3d7dd', '#ffc48a', '#f58a35', '#cf4417', '#7a1410'], base: '#e4e2df', line: '#43312f', select: '#14161a', dim: '#eceded', ghost: '#dfe1e5', rim: '#ffffff', cut: '#8f949d',
+      hemi: ['#ffffff', '#b9b4b0', 2.05], key: 1.75, fill: 0.35, rimI: 0.7 },
+    dark: { levels: ['#363b44', '#a2482c', '#dc6420', '#ffa23a', '#ffdc52'], base: '#33363d', line: '#08090b', select: '#ffffff', dim: '#191b1f', ghost: '#2f333b', rim: '#ffffff', cut: '#767e8c',
+      hemi: ['#e8ecff', '#3b3a40', 1.9], key: 2.0, fill: 0.35, rimI: 2.4 }
   };
   function levelOf(v) { return v >= 20 ? 4 : v >= 10 ? 3 : v >= 4 ? 2 : v >= 0.25 ? 1 : 0; }
 
@@ -488,7 +636,7 @@
       d.textContent = msg; container.appendChild(d);
     } catch (e) { }
     var n = function () { };
-    return { ok: false, setValues: n, setTheme: n, select: n, view: n, resize: n, pause: n, resume: n, dispose: function () { if (d && d.parentNode) d.parentNode.removeChild(d); } };
+    return { ok: false, setValues: n, setParts: n, setPalette: n, setTheme: n, select: n, view: n, bestView: function () { return 'front'; }, snapshot: function () { return ''; }, resize: n, pause: n, resume: n, dispose: function () { if (d && d.parentNode) d.parentNode.removeChild(d); } };
   }
 
   function create(container, opts) {
@@ -520,19 +668,23 @@
     key.position.set(-1.3, 1.9, 2.0); fill.position.set(2.2, 0.2, 1.6); rim.position.set(2.2, 1.0, -1.8); rim2.position.set(-2.2, 0.6, -1.8);
     scene.add(hemi, rig);
 
-    var shared = { uSeam: { value: new THREE.Color() }, uOutline: { value: new THREE.Color() }, uDimC: { value: new THREE.Color() } };
+    var showArr = new Float32Array(NSEG).fill(1);
+    var shared = { uSeam: { value: new THREE.Color() }, uOutline: { value: new THREE.Color() }, uDimC: { value: new THREE.Color() }, uRim: { value: new THREE.Color() }, uShow: { value: showArr } };
     function material(isBase) {
       var m = new THREE.MeshStandardMaterial({ roughness: isBase ? 0.75 : 0.56, metalness: 0 });
-      var u = { uSel: { value: 0 }, uDim: { value: 0 }, uMus: { value: isBase ? 0 : 1 } };
+      var u = { uSel: { value: 0 }, uDim: { value: 0 }, uMus: { value: isBase ? 0 : 1 }, uQuiet: { value: 0 } };
       m.userData.u = u;
       m.onBeforeCompile = function (s) {
         s.uniforms.uSel = u.uSel; s.uniforms.uDim = u.uDim; s.uniforms.uMus = u.uMus;
+        s.uniforms.uQuiet = u.uQuiet; s.uniforms.uRim = shared.uRim; s.uniforms.uShow = shared.uShow;
         s.uniforms.uSeam = shared.uSeam; s.uniforms.uOutline = shared.uOutline; s.uniforms.uDimC = shared.uDimC;
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aInfo; varying vec3 vInfo;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInfo = aInfo;');
-        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vInfo; uniform float uSel, uDim, uMus; uniform vec3 uSeam, uOutline, uDimC;')
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aInfo; varying vec3 vInfo; varying float vShow; uniform float uShow[' + NSEG + '];')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInfo = aInfo.xyz; vShow = uShow[int(aInfo.w + 0.5)];');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vInfo; varying float vShow; uniform float uSel, uDim, uMus, uQuiet; uniform vec3 uSeam, uOutline, uDimC, uRim;')
           .replace('#include <color_fragment>', [
             '#include <color_fragment>',
+            // parts dissolve in and out
+            'if (vShow < 0.999 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= vShow) discard;',
             'float px = fwidth(vInfo.x);',
             // fine muscle fibres, faded out before they alias
             'float fw = fwidth(vInfo.z) * 900.0;',
@@ -540,11 +692,13 @@
             'diffuseColor.rgb *= 1.0 + uMus * 0.055 * fibre * (1.0 - smoothstep(0.7, 2.2, fw)) * smoothstep(0.002, 0.012, vInfo.x);',
             'diffuseColor.rgb *= mix(0.52, 1.0, smoothstep(0.15, 0.95, vInfo.y));',
             'float seam = 1.0 - smoothstep(0.0009, 0.0022 + px, vInfo.x);',
-            'diffuseColor.rgb = mix(diffuseColor.rgb, uSeam, seam * 0.82);',
+            'diffuseColor.rgb = mix(diffuseColor.rgb, uSeam, seam * 0.82 * (1.0 - 0.72 * uQuiet));',
             'diffuseColor.rgb = mix(diffuseColor.rgb, uDimC, uDim);'].join('\n'))
           .replace('#include <opaque_fragment>', [
             'float edge = uSel * (1.0 - smoothstep(0.0030, 0.0036 + px, vInfo.x));',
             'outgoingLight = mix(outgoingLight * (1.0 + 0.16 * uSel), uOutline, edge);',
+            'float fres = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));',
+            'if (uQuiet > 1.5) { outgoingLight = mix(outgoingLight, uRim, 0.7 * fres * fres); diffuseColor.a = mix(0.26, 0.85, pow(fres, 2.2)); }',
             '#include <opaque_fragment>'].join('\n'));
       };
       return m;
@@ -554,41 +708,133 @@
       if (!g.i.length) return;
       var geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(g.p, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(g.n, 3));
-      geo.setAttribute('aInfo', new THREE.BufferAttribute(g.d, 3)); geo.setIndex(new THREE.BufferAttribute(g.i, 1)); geo.computeBoundingSphere();
+      geo.setAttribute('aInfo', new THREE.BufferAttribute(g.d, 4)); geo.setIndex(new THREE.BufferAttribute(g.i, 1)); geo.computeBoundingSphere();
       var m = new THREE.Mesh(geo, material(i === BASE)), id = i === BASE ? '_base' : IDS[i];
-      m.name = id; meshes[id] = m; list.push(m); figure.add(m);
+      m.name = id; m.userData = { mat: m.material, seg: g.seg, geo: geo }; meshes[id] = m; list.push(m); figure.add(m);
     });
+    function capMaterial() {
+      var m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+      m.onBeforeCompile = function (s) {
+        s.uniforms.uRim = shared.uCut;
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aEdge; varying float vEdge;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdge = aEdge;');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vEdge; uniform vec3 uRim;')
+          .replace('#include <opaque_fragment>', 'float ep = min(fwidth(vEdge), 0.004); outgoingLight = mix(uRim, outgoingLight, smoothstep(0.0022, 0.0030 + ep, vEdge));\n#include <opaque_fragment>');
+      };
+      return m;
+    }
+    shared.uCut = { value: new THREE.Color() };
+    var capMat = capMaterial(), caps = cache.caps.map(function (c) {
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(c.p, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(c.nn, 3)); geo.setAttribute('aEdge', new THREE.BufferAttribute(c.d, 1));
+      geo.setIndex(new THREE.BufferAttribute(c.i, 1)); geo.computeBoundingSphere();
+      var m = new THREE.Mesh(geo, capMat); m.name = '_base'; m.visible = false; m.userData = { a: c.a, b: c.b }; figure.add(m); return m;
+    });
+    // see-through mode only: writes depth first so a ghost never shows its own inside
+    var depthMat = new THREE.MeshBasicMaterial({ colorWrite: false }), veils = {};
+
     scene.add(figure);
 
     /* state */
-    var theme = opts.theme === 'dark' ? 'dark' : 'light', levels = {}, selected = null;
-    var yaw = -0.42, pitch = 0.05, zoom = 1, ty = 0.9, vyaw = 0, goal = null, W = 0, H = 0;
-    var still = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches), auto = !still;
+    var theme = opts.theme === 'dark' ? 'dark' : 'light', levels = {}, heat = {}, selected = null, palette = null, quiet = opts.quiet === 'ghost' ? 'ghost' : 'solid';
+    var parts = null, range = segmentsFor({}), fade = 1, fadeOld = null;
+    var WHOLE = { cy: 0.9, half: 0.965, wide: 0.43, body: 0.93, near: 0.12, whole: true };
+    var frame = WHOLE, cy = 0.9, dist0 = 0;               // frame = what the camera should fit; cy, dist0 = where it is now
+    var yaw = -0.42, pitch = 0.05, zoom = 1, ty = 0, vyaw = 0, goal = null, W = 0, H = 0; // ty is relative to cy
+    var still = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches), auto = !still && opts.spin !== false;
     var paused = false, dead = false, seen = true, raf = 0, last = 0, dirty = true;
     var ZMIN = 1, ZMAX = 3.2, PMIN = -0.35, PMAX = 0.6;
 
+    function colors() {
+      var C = {}, k, p = palette;
+      for (k in COLORS[theme]) C[k] = COLORS[theme][k];
+      if (p && (p.light || p.dark)) p = p[theme];
+      if (p) {
+        for (k in p) if (p[k]) C[k] = p[k];
+        if (p.levels) C.levels = COLORS[theme].levels.map(function (c, i) { return p.levels[i] || c; });
+        if (p.rim) C.cut = p.rim; if (p.ghost) C.dim = p.ghost;
+      }
+      return C;
+    }
+    var tmpC = new THREE.Color();
+    function heatColor(C, v, out) { // 0 → level 0, 0+..1 → levels 1..4 continuously
+      if (!(v > 0)) return out.set(C.levels[0]);
+      var t = Math.min(1, v) * 3, i = Math.min(2, Math.floor(t)); return out.set(C.levels[1 + i]).lerp(tmpC.set(C.levels[2 + i]), t - i);
+    }
+    function amount(id) { return heat[id] != null ? heat[id] : levels[id] ? (levels[id] - 0.4) / 3.6 : 0; }
+    function lit(id) { // does this muscle carry its colour in the current part view?
+      if (!parts) return true;
+      if (parts[id]) return true;
+      if (!(amount(id) > 0)) return false;
+      var r = REACH[id]; return r.length === 1 ? r[0] <= range.arm : r[0] >= range.a && r[1] <= range.b; // no coloured slivers at a cut
+    }
     function paint() {
-      var C = COLORS[theme];
+      var C = colors();
       list.forEach(function (m) {
-        var b = m.name === '_base', u = m.material.userData.u;
-        m.material.color.set(b ? C.base : C.lv[levels[m.name] || 0]);
+        var b = m.name === '_base', mat = m.userData.mat, u = mat.userData.u, on = b ? !parts : lit(m.name);
+        if (b || !on) mat.color.set(parts ? C.ghost : C.base);
+        else if (heat[m.name] != null) heatColor(C, heat[m.name], mat.color); else mat.color.set(C.levels[levels[m.name] || 0]);
+        u.uQuiet.value = !parts || on ? 0 : quiet === 'ghost' ? 2 : 1;
+        var see = u.uQuiet.value === 2; if (mat.transparent !== see) { mat.transparent = see; mat.needsUpdate = true; }
+        m.renderOrder = see ? 2 : 0;
+        if (see && !veils[m.name]) { var v = veils[m.name] = new THREE.Mesh(m.userData.geo, depthMat); v.renderOrder = 1; figure.add(v); }
+        if (veils[m.name]) veils[m.name].userData.on = see;
         u.uSel.value = m.name === selected ? 1 : 0; u.uDim.value = selected && m.name !== selected ? 0.5 : 0;
       });
-      shared.uSeam.value.set(C.seam); shared.uOutline.value.set(C.outline); shared.uDimC.value.set(C.dim);
+      capMat.color.set(C.ghost).multiplyScalar(theme === 'dark' ? 0.8 : 0.9); shared.uCut.value.set(C.cut); shared.uRim.value.set(C.rim);
+      shared.uSeam.value.set(C.line); shared.uOutline.value.set(C.select); shared.uDimC.value.set(C.dim);
       hemi.color.set(C.hemi[0]); hemi.groundColor.set(C.hemi[1]); hemi.intensity = C.hemi[2];
-      key.intensity = C.key; fill.intensity = C.fill; rim.intensity = C.rim; rim2.intensity = C.rim * 0.7;
-      kick();
+      key.intensity = C.key; fill.intensity = C.fill; rim.color.set(C.rim); rim2.color.set(C.rim); rim.intensity = C.rimI; rim2.intensity = C.rimI * 0.7;
+      cut(); kick();
     }
+    function cut() { // choose index ranges and caps for the visible segments
+      var full = range.a === HEAD && range.b === SHANK && range.arm === FOREARM, r = range, old = fade < 1 ? fadeOld : null;
+      var A = old ? Math.min(old.a, r.a) : r.a, Bz = old ? Math.max(old.b, r.b) : r.b, Ar = old ? Math.max(old.arm, r.arm) : r.arm;
+      for (var i = 0; i < NSEG; i++) { var now = inSeg(r, i), was = old ? inSeg(old, i) : now; showArr[i] = now && was ? 1 : now ? fade : was ? 1 - fade : 0; }
+      list.forEach(function (m) {
+        var g = m.userData.seg, geo = m.userData.geo, any = 0;
+        geo.clearGroups();
+        if (full && !old) { m.material = m.userData.mat; any = 1; }
+        else {
+          var n1 = g[Bz + 1] - g[A], n2 = Ar < SHOULDER ? 0 : g[Ar + 1] - g[SHOULDER]; any = n1 + n2;
+          if (n1) geo.addGroup(g[A], n1, 0); if (n2) geo.addGroup(g[SHOULDER], n2, 0);
+          m.material = [m.userData.mat];
+        }
+        m.visible = any > 0;
+        var v = veils[m.name]; if (v) { v.visible = m.visible && v.userData.on; v.material = full && !old ? depthMat : [depthMat]; }
+      });
+      caps.forEach(function (c) { c.visible = inSeg(r, c.userData.a) !== inSeg(r, c.userData.b); });
+    }
+    function eachPoint(fn) { // visible surface points (right half is enough, the figure is symmetric)
+      list.forEach(function (m) {
+        var d = m.userData.geo.attributes.aInfo.array, p = m.userData.geo.attributes.position.array;
+        for (var i = 0, n = p.length / 6; i < n; i += 2) if (inSeg(range, d[i * 4 + 3])) fn(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
+      });
+    }
+    function measure() { // turn-proof frame: fits the part at every yaw
+      if (range.a === HEAD && range.b === SHANK) return WHOLE;
+      var y0 = 9, y1 = -9, tv = Math.tan(cam.fov * D2R / 2), pts = [], f;
+      eachPoint(function (x, y, z) { if (y < y0) y0 = y; if (y > y1) y1 = y; pts.push(Math.sqrt(x * x + z * z), y); });
+      f = { cy: (y0 + y1) / 2, body: (y1 - y0) / 2, pts: pts, dist: function (asp) {
+        var th = tv * asp, k = Math.sqrt(1 / (th * th) + 1), d = 0;
+        for (var i = 0; i < pts.length; i += 2) d = Math.max(d, pts[i] * k, (Math.abs(pts[i + 1] - f.cy) + pts[i] * 0.05) / tv + pts[i]);
+        return d * 1.05;
+      } };
+      return f;
+    }
+    function fitDist() { var tan = Math.tan(cam.fov * D2R / 2); return frame.whole ? Math.max(0.965 / tan, 0.43 / (tan * cam.aspect)) : frame.dist(cam.aspect); }
+    function halfH() { return frame.whole ? 0.965 : dist0 * Math.tan(cam.fov * D2R / 2); }
     function place() {
-      var tan = Math.tan(cam.fov * D2R / 2), dist = Math.max(0.965 / tan, 0.43 / (tan * cam.aspect)) / zoom + 0.12;
-      var half = 0.965 / zoom, lim = Math.max(0, 0.93 - half * 0.8);
-      if (ty > 0.9 + lim) ty = 0.9 + lim; if (ty < 0.9 - lim) ty = 0.9 - lim;
-      cam.position.set(Math.sin(yaw) * Math.cos(pitch) * dist, ty + Math.sin(pitch) * dist, Math.cos(yaw) * Math.cos(pitch) * dist);
-      cam.lookAt(0, ty, 0); rig.position.set(0, ty, 0); rig.rotation.set(0, yaw, 0);
+      var dist = dist0 / zoom + (frame.whole ? 0.12 : 0.05 * (1 - 1 / zoom));
+      var half = halfH() / zoom, lim = Math.max(0, frame.body - half * 0.8);
+      if (ty > lim) ty = lim; if (ty < -lim) ty = -lim;
+      var y = cy + ty;
+      cam.position.set(Math.sin(yaw) * Math.cos(pitch) * dist, y + Math.sin(pitch) * dist, Math.cos(yaw) * Math.cos(pitch) * dist);
+      cam.lookAt(0, y, 0); rig.position.set(0, y, 0); rig.rotation.set(0, yaw, 0);
       cam.updateMatrixWorld();
     }
-    function draw() { place(); renderer.render(scene, cam); dirty = false; }
-    function kick() { dirty = true; if (!raf && !paused && !dead && seen && !document.hidden) { raf = requestAnimationFrame(tick); } }
+    function draw() { settle(); place(); renderer.render(scene, cam); dirty = false; }
+    var mute = false;
+    function kick() { if (mute) return; dirty = true; if (!raf && !paused && !dead && seen && !document.hidden) { raf = requestAnimationFrame(tick); } }
     function tick(now) {
       raf = 0; if (paused || dead) return;
       var dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016, move = false;
@@ -597,10 +843,11 @@
         yaw += dt * 0.35; move = true;
       }
       last = now;
+      if (fade < 1) { fade = Math.min(1, fade + dt / 0.38); if (fade === 1) fadeOld = null; cut(); move = true; }
       if (goal) {
         var k = still ? 1 : 1 - Math.exp(-dt * 9);
-        yaw += (goal.yaw - yaw) * k; pitch += (goal.pitch - pitch) * k; zoom += (goal.zoom - zoom) * k; ty += (0.9 - ty) * k;
-        if (Math.abs(goal.yaw - yaw) < 0.002 && Math.abs(goal.zoom - zoom) < 0.002) { yaw = goal.yaw; pitch = goal.pitch; zoom = goal.zoom; goal = null; dirty = true; }
+        yaw += (goal.yaw - yaw) * k; pitch += (goal.pitch - pitch) * k; zoom += (goal.zoom - zoom) * k; ty -= ty * k; cy += (frame.cy - cy) * k; dist0 += (fitDist() - dist0) * k;
+        if (Math.abs(goal.yaw - yaw) < 0.002 && Math.abs(goal.zoom - zoom) < 0.002 && Math.abs(frame.cy - cy) + Math.abs(fitDist() - dist0) < 0.002) { cy = frame.cy; dist0 = fitDist(); ty = 0; yaw = goal.yaw; pitch = goal.pitch; zoom = goal.zoom; goal = null; dirty = true; }
         move = true;
       } else if (!ptrs.size && Math.abs(vyaw) > 0.02) { yaw += vyaw * dt; vyaw *= Math.exp(-dt * 3.2); move = true; }
       if (move || dirty) draw();
@@ -609,11 +856,11 @@
 
     /* pointer control */
     var ptrs = new Map(), moved = 0, downAt = 0, lastT = 0, pinch = 0, pinY = 0, multi = false, ray = new THREE.Raycaster();
-    function stopAuto() { auto = false; goal = null; }
+    function stopAuto() { auto = false; if (goal) { goal = null; cy = frame.cy; dist0 = fitDist(); } }
     function span() { var a = Array.from(ptrs.values()); return { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), y: (a[0].y + a[1].y) / 2 }; }
-    function perPx() { return 1.93 / zoom / Math.max(1, H); }
+    function perPx() { return 2 * halfH() / zoom / Math.max(1, H); }
     function zoomAt(z, cy) { // keep the height under the fingers in place
-      z = Math.max(ZMIN, Math.min(ZMAX, z)); var r = el.getBoundingClientRect(), off = (r.top + r.height / 2 - cy) * 1.93 / Math.max(1, H);
+      z = Math.max(ZMIN, Math.min(ZMAX, z)); var r = el.getBoundingClientRect(), off = (r.top + r.height / 2 - cy) * 2 * halfH() / Math.max(1, H);
       ty += off / zoom - off / z; zoom = z;
     }
     function down(e) {
@@ -646,7 +893,7 @@
     function hit(cx, cy) {
       var r = el.getBoundingClientRect(); place();
       ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, 1 - (cy - r.top) / r.height * 2), cam);
-      var h = ray.intersectObjects(list, false)[0]; return h ? h.object.name : null;
+      var h = ray.intersectObjects(list.concat(caps).filter(function (m) { return m.visible; }), false)[0]; return h ? h.object.name : null;
     }
     function pick(cx, cy) { var id = hit(cx, cy); if (id === '_base') id = null; if (opts.onPick) opts.onPick(id); }
     function wheel(e) { var z = Math.max(ZMIN, Math.min(ZMAX, zoom * Math.exp(-e.deltaY * 0.0015))); if (Math.abs(z - zoom) < 1e-4) return; e.preventDefault(); stopAuto(); zoomAt(z, e.clientY); kick(); }
@@ -659,45 +906,132 @@
 
     function resize() {
       var w = container.clientWidth, h = container.clientHeight; if (!w || !h || (w === W && h === H)) return;
-      W = w; H = h; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true;
+      W = w; H = h; renderer.setSize(w, h, false); pend = null; cam.aspect = w / h; cam.updateProjectionMatrix(); if (!goal) dist0 = fitDist(); dirty = true;
       if (!paused && !dead) draw(); // same frame, so the resized canvas never flashes empty
       kick();
     }
     var ro = window.ResizeObserver ? new ResizeObserver(resize) : null; if (ro) ro.observe(container);
     var io = window.IntersectionObserver ? new IntersectionObserver(function (e) { seen = e[e.length - 1].isIntersecting; last = 0; if (seen) kick(); else if (raf) { cancelAnimationFrame(raf); raf = 0; } }) : null; if (io) io.observe(el);
 
-    paint(); resize();
-    return {
+    /* choosing parts */
+    function best() { // 0 = front, 1 = back
+      var a = 0, b = 0, F = cache.face;
+      IDS.forEach(function (id) { if (parts && !parts[id]) return; var v = amount(id) || (parts && parts[id] ? 0.01 : 0); a += v * F[id][0]; b += v * F[id][1]; });
+      return b > a * 1.1 ? 1 : 0; // near ties go to the front
+    }
+    function turn(t) {
+      auto = false; vyaw = 0; t += Math.round((yaw - t) / (2 * Math.PI)) * 2 * Math.PI; // shortest way round
+      goal = { yaw: t, pitch: 0.05, zoom: 1 }; last = 0;
+      if (still) { yaw = t; pitch = 0.05; zoom = 1; ty = 0; cy = frame.cy; dist0 = fitDist(); goal = null; }
+      kick();
+    }
+    function usePalette(p) { palette = p || null; }
+    function applyParts(p) { parts = p == null ? null : expand(p); range = segmentsFor(parts || {}); frame = measure(); }
+    function setHeat(v) { heat = {}; if (v) IDS.forEach(function (id) { if (v[id] != null && isFinite(v[id])) heat[id] = Math.max(0, Math.min(1, +v[id])); }); }
+    function setLevels(perWeek, lv) {
+      perWeek = perWeek || {}; lv = lv || {}; levels = {};
+      IDS.forEach(function (id) { var v = lv[id] != null ? lv[id] : levelOf(+perWeek[id] || 0); levels[id] = Math.max(0, Math.min(4, Math.round(v) || 0)); });
+    }
+
+    /* pictures: borrow the canvas, give it back before the browser paints */
+    var pend = null, shots = new Map();
+    function settle() { // back to the live size after pictures
+      if (!pend) return; var p = pend; pend = null;
+      renderer.setPixelRatio(p.pr); renderer.setSize(W || 1, H || 1, false); cam.clearViewOffset(); cam.aspect = W && H ? W / H : 1; cam.updateProjectionMatrix();
+    }
+    function snapshot(o) {
+      o = o || {}; if (dead) return '';
+      var w = Math.max(8, Math.round(o.width || 160)), h = Math.max(8, Math.round(o.height || 160)), sc = Math.min(4, o.scale || 2), memo;
+      try { memo = JSON.stringify([o.parts, 'parts' in o, o.values, o.levels, o.view, w, h, sc, o.theme || theme, o.palette || palette]); } catch (e) { memo = null; }
+      if (memo && shots.has(memo)) return shots.get(memo);
+      var keep = { theme: theme, levels: levels, heat: heat, sel: selected, pal: palette, parts: parts, range: range, frame: frame, fade: fade, fo: fadeOld, yaw: yaw, pitch: pitch, zoom: zoom, ty: ty, cy: cy, d: dist0, raf: raf }, url = '';
+      mute = true;
+      try {
+        if (o.theme) theme = o.theme === 'dark' ? 'dark' : 'light';
+        if (o.palette) usePalette(o.palette);
+        if (o.values || o.levels) { setLevels(null, o.levels); setHeat(o.values); }
+        selected = null; fade = 1; fadeOld = null;
+        applyParts('parts' in o ? o.parts : IDS.filter(function (id) { return amount(id) > 0; }));
+        var v = o.view == null || o.view === 'best' ? (best() ? 'back34' : 'front34') : o.view;
+        yaw = typeof v === 'number' ? v : v === 'front' ? 0 : v === 'back' ? Math.PI : v === 'back34' ? Math.PI + YAW34 : YAW34;
+        pitch = 0.05; zoom = 1; ty = 0;
+        if (!pend) pend = { pr: renderer.getPixelRatio() };
+        if (el.width !== w * sc || el.height !== h * sc) { renderer.setPixelRatio(1); renderer.setSize(w * sc, h * sc, false); }
+        cam.aspect = w / h; fitTight(); paint(); renderer.render(scene, cam); url = el.toDataURL('image/png');
+      } catch (e) { if (typeof console !== 'undefined') console.warn('Body3D snapshot', e); }
+      theme = keep.theme; levels = keep.levels; heat = keep.heat; selected = keep.sel; palette = keep.pal; parts = keep.parts; range = keep.range; frame = keep.frame; fade = keep.fade; fadeOld = keep.fo;
+      yaw = keep.yaw; pitch = keep.pitch; zoom = keep.zoom; ty = keep.ty; cy = keep.cy; dist0 = keep.d;
+      paint(); mute = false; // colours and ranges of the live view; its pixels follow below
+      Promise.resolve().then(function () { if (pend && !dead) { if (W && H) draw(); else settle(); } });
+      if (memo && url) { if (shots.size > 240) shots.delete(shots.keys().next().value); shots.set(memo, url); }
+      return url;
+    }
+    function fitTight() { // exact fit of the visible part for one fixed angle
+      var tv = Math.tan(cam.fov * D2R / 2), th = tv * cam.aspect, sy = Math.sin(yaw), cw = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch), pts = [], i, d = 3, ox = 0, oy = 0;
+      var up = frame.cy;
+      eachPoint(function (x, y, z) { for (var s = -1; s < 2; s += 2) { var X = x * s, f = X * sy + z * cw, v = y - up; pts.push(X * cw - z * sy, v * cp - f * sp, f * cp + v * sp); } });
+      for (var it = 0; it < 6; it++) {
+        var a = 9, b = -9, c = 9, e = -9;
+        for (i = 0; i < pts.length; i += 3) { var q = 1 / (d - pts[i + 2]), X = (pts[i] - ox) * q / th, Y = (pts[i + 1] - oy) * q / tv; if (X < a) a = X; if (X > b) b = X; if (Y < c) c = Y; if (Y > e) e = Y; }
+        ox += (a + b) / 2 * d * th; oy += (c + e) / 2 * d * tv; d *= Math.max(b - a, e - c) / 2 / 0.95;
+      }
+      // camera frame: right, up, towards viewer
+      var R = [cw, 0, -sy], U = [-sy * sp, cp, -cw * sp], N = [sy * cp, sp, cw * cp], T = [0, up, 0].map(function (t, k) { return t + R[k] * ox + U[k] * oy; });
+      cam.position.set(T[0] + N[0] * d, T[1] + N[1] * d, T[2] + N[2] * d); cam.lookAt(T[0], T[1], T[2]); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+      rig.position.set(0, up, 0); rig.rotation.set(0, yaw, 0);
+    }
+
+    if (opts.palette) usePalette(opts.palette);
+    if (opts.parts !== undefined && opts.parts !== null) { applyParts(opts.parts); auto = false; if (best()) yaw = Math.PI + YAW34; }
+    cy = frame.cy; paint(); resize();
+    var me = {
       ok: true,
-      setValues: function (perWeek, lv) {
-        perWeek = perWeek || {}; lv = lv || {}; levels = {};
-        IDS.forEach(function (id) { var v = lv[id] != null ? lv[id] : levelOf(+perWeek[id] || 0); levels[id] = Math.max(0, Math.min(4, Math.round(v) || 0)); });
+      setValues: function (perWeek, lv, intensity) { setLevels(perWeek, lv); setHeat(intensity); paint(); },
+      setParts: function (p, o) {
+        o = o || {}; var before = range, had = parts;
+        applyParts(p);
+        if (still || o.instant || paused || !W) { fade = 1; fadeOld = null; }
+        else if (before.a !== range.a || before.b !== range.b || before.arm !== range.arm) { fadeOld = before; fade = 0; }
         paint();
+        var v = o.view || (parts || had ? 'best' : 'keep');
+        turn(v === 'front' ? 0 : v === 'back' ? Math.PI : v === 'keep' ? yaw : (parts && best() ? Math.PI : 0) + YAW34);
+        if (o.instant && goal) { yaw = goal.yaw; pitch = goal.pitch; zoom = 1; ty = 0; cy = frame.cy; dist0 = fitDist(); goal = null; kick(); }
       },
+      setPalette: function (p) { usePalette(p); paint(); },
       setTheme: function (t) { theme = t === 'dark' ? 'dark' : 'light'; paint(); },
       select: function (id) { selected = id && meshes[id] && id !== '_base' ? id : null; paint(); },
-      view: function (v) {
-        auto = false; vyaw = 0; var t = v === 'back' ? Math.PI : 0;
-        t += Math.round((yaw - t) / (2 * Math.PI)) * 2 * Math.PI; // shortest way round
-        goal = { yaw: t, pitch: 0.05, zoom: 1 }; last = 0; kick();
-      },
+      view: function (v) { turn(v === 'back' ? Math.PI : 0); },
+      bestView: function () { var b = best(); turn((b ? Math.PI : 0) + YAW34); return b ? 'back' : 'front'; },
+      snapshot: snapshot,
       resize: resize,
       pause: function () { paused = true; if (raf) cancelAnimationFrame(raf); raf = 0; },
       resume: function () { if (dead) return; paused = false; last = 0; kick(); },
       dispose: function () {
         if (dead) return; dead = true; if (raf) cancelAnimationFrame(raf); if (ro) ro.disconnect(); if (io) io.disconnect();
         L.forEach(function (l) { el.removeEventListener(l[0], l[1], l[2]); }); document.removeEventListener('visibilitychange', onVis);
-        list.forEach(function (m) { m.geometry.dispose(); m.material.dispose(); }); renderer.dispose(); if (el.parentNode) el.parentNode.removeChild(el);
+        live = live.filter(function (x) { return x !== me; }); list.concat(caps).forEach(function (m) { m.geometry.dispose(); }); list.forEach(function (m) { m.userData.mat.dispose(); }); capMat.dispose(); depthMat.dispose(); renderer.dispose(); if (el.parentNode) el.parentNode.removeChild(el);
       },
       _test: { // used by test/ only
         triangles: cache.triangles, meshes: meshes, info: renderer.info, hit: hit,
-        pose: function (y, p, z, t) { auto = false; goal = null; vyaw = 0; yaw = y; pitch = p || 0; zoom = z || 1; ty = t || 0.9; draw(); },
-        state: function () { return { yaw: yaw, pitch: pitch, zoom: zoom, ty: ty, running: !!raf, auto: auto }; }
+        pose: function (y, p, z, t) { auto = false; goal = null; vyaw = 0; yaw = y; pitch = p || 0; zoom = z || 1; cy = frame.cy; dist0 = fitDist(); ty = t ? t - cy : 0; fade = 1; fadeOld = null; cut(); draw(); },
+        state: function () { return { yaw: yaw, pitch: pitch, zoom: zoom, ty: cy + ty, parts: parts, range: range, running: !!raf, auto: auto }; }
       }
     };
+    live.push(me);
+    return me;
+  }
+  var live = [], hidden = null;
+  function sharedSnapshot(o) { // uses a running viewer if there is one, else one hidden helper
+    var v = live[0] || hidden;
+    if (!v) {
+      if (typeof document === 'undefined') return '';
+      var d = document.createElement('div'); v = hidden = create(d, { spin: false }); if (!v.ok) return '';
+      v.pause(); live = live.filter(function (x) { return x !== v; });
+    }
+    return v.snapshot(o);
   }
 
-  var api = { create: create, IDS: IDS.slice() };
+  var api = { create: create, IDS: IDS.slice(), GROUPS: GROUPS, LEVELS: { light: COLORS.light.levels.slice(), dark: COLORS.dark.levels.slice() }, snapshot: sharedSnapshot };
   if (typeof window !== 'undefined') window.Body3D = api;
   if (typeof module !== 'undefined') { api._build = buildMeshData; module.exports = api; }
 })();

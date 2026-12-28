@@ -44,15 +44,8 @@
 
   function level(pw) { return pw < .25 ? 0 : pw < 4 ? 1 : pw < 10 ? 2 : pw < 20 ? 3 : 4; }
 
-  function stress(sets, allSets, r, bodyKg, today) {
-    today = today || localToday();
-    allSets = allSets || sets || [];
-    var end = r.to < today ? r.to : today;
-    var first = null;
-    allSets.forEach(function (s) { if (s && s.date && (first === null || s.date < first)) first = s.date; });
-    var start = first !== null && first > r.from ? first : r.from;
-    var weeks = Math.max(1, (dayNo(end) - dayNo(start) + 1) / 7);
-
+  /* 세트 하나의 세기: 최근 90일 최고 e1RM에 견준 값 */
+  function makeEffort(allSets, bodyKg) {
     // 운동별·날짜별 최고 e1RM
     var best = Object.create(null);
     allSets.forEach(function (s) {
@@ -77,6 +70,30 @@
       if (!(b > 0)) return 1;   // 무게 정보가 없으면 강도를 비교할 수 없어요
       return Math.min(1, Math.max(.3, Math.pow(v / b, 2)));
     }
+    return effort;
+  }
+  /* 날마다 근육이 받은 유효 세트. {date: {by:{근육:세트}, sum}} — stress()를 하루씩 부른 것과 같은 값 */
+  function daily(allSets, bodyKg) {
+    var effort = makeEffort(allSets, bodyKg), out = {}, known = {};
+    DATA.MUSCLES.forEach(function (m) { known[m.id] = 1; });
+    allSets.forEach(function (s) {
+      var e = s && DATA.byId(s.ex); if (!e) return;
+      var d = out[s.date] || (out[s.date] = { by: {}, sum: 0 }), ef = effort(s);
+      for (var id in e.muscles) { var c = +e.muscles[id]; if (!known[id] || !(c > 0)) continue; d.by[id] = (d.by[id] || 0) + c * ef; d.sum += c * ef; }
+    });
+    return out;
+  }
+
+  function stress(sets, allSets, r, bodyKg, today) {
+    today = today || localToday();
+    allSets = allSets || sets || [];
+    var end = r.to < today ? r.to : today;
+    var first = null;
+    allSets.forEach(function (s) { if (s && s.date && (first === null || s.date < first)) first = s.date; });
+    var start = first !== null && first > r.from ? first : r.from;
+    var weeks = Math.max(1, (dayNo(end) - dayNo(start) + 1) / 7);
+
+    var effort = makeEffort(allSets, bodyKg);
 
     var by = {}, src = {}, groupOf = {}, byGroup = {};
     DATA.MUSCLES.forEach(function (m) {
@@ -162,7 +179,7 @@
     return { days: Object.keys(days).length, setCount: a.length, volume: v };
   }
 
-  var api = { range: range, inRange: inRange, e1rm: e1rm, stress: stress, progress: progress, compare: compare, groupTotals: groupTotals, summary: summary, addDays: addDays, addMonths: addMonths };
+  var api = { range: range, inRange: inRange, e1rm: e1rm, stress: stress, daily: daily, progress: progress, compare: compare, groupTotals: groupTotals, summary: summary, addDays: addDays, addMonths: addMonths };
   root.GymStats = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

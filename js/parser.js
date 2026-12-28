@@ -646,10 +646,14 @@
   // ───────────────────────── 본체
   function stripName(w) { return w.length > 2 ? w.replace(/(?:으로|에서|은|는|을|를|에)$/, '') : w; }
 
+  // '가슴 루틴 불러와', '하체 하는 날 루틴 시작하자', '루틴 불러와 줘'. 문장 전체가 이 말일 때만 알아들어요
+  var ROUTINE = /^\s*(.*?)\s*루틴\s*(?:을|를|으로|좀)?\s*(?:좀\s*)?(?:불러\s*(?:와|오기|오자|줘|봐)?|가져\s*와|꺼내|열어|시작(?:해|하자|할게|할래)?|켜)\s*(?:줘|줄래|주세요|줘요|요|봐)?\s*[.!?]*\s*$/;
+  var ROUTINE_PRE = /^(?:(?:오늘은|오늘|자|음|그럼|이제|내|저장한|만들어\s*둔)(?=\s|$)\s*)+/;
   function parse(text, ctx) {
     ctx = ctx || {};
     var today = ctx.today || localToday(), idx = getIndex(), command = null;
     var raw = clean(text), s;
+    var rt = ROUTINE.exec(raw); if (rt && (rt[1] || '').length <= 24 && !/[,，]|(?:kg|킬로|세트|회)/.test(rt[1] || '')) return { items: [], leftovers: '', command: 'routine', name: (rt[1] || '').replace(ROUTINE_PRE, '').trim() };
     var us = UNDOS1.exec(raw) || UNDOS2.exec(raw), count = null, um;
     if (us) { command = 'undoSet'; count = us[1] ? UN[us[1]] || Math.max(1, +us[1]) : 1; raw = raw.slice(0, us.index) + ' ' + raw.slice(us.index + us[0].length); if (!raw.trim()) return { items: [], leftovers: '', command: command, count: count }; }
     else if (UNDO2.test(raw)) return { items: [], leftovers: '', command: 'undo' };

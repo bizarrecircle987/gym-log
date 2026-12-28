@@ -12,7 +12,7 @@ function apply() {
   const want = pick === 'auto' ? host : pick;
   if ((root.dataset.theme || '') !== want) { if (want) root.dataset.theme = want; else delete root.dataset.theme; }
   seen?.takeRecords(); // 내가 바꾼 것은 빼고, Claude 화면이 바꾼 것만 지켜봐요
-  const d = dark(); document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = d ? '#111214' : '#f8f8f5'; });
+  const d = dark(); document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = d ? '#33393c' : '#dfe5e7'; });
   const c = document.querySelector('meta[name=color-scheme]'); if (c) c.content = pick === 'auto' && !host ? 'light dark' : d ? 'dark' : 'light';
   dispatchEvent(new Event('gym-theme'));
 }
