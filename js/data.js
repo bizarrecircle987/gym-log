@@ -174,7 +174,7 @@
   ];
 
   // 보디빌딩 운동이 아니라 고르기, 찾아보기, 비슷한 이름 추천에서 뺐어요(off). 지우지 않아서 예전 기록, 루틴, 백업은 이름 그대로고, 이름을 정확히 말하면 알아들어요.
-  var OFF = ' power_clean snatch thruster burpee mountain_climber kettlebell_swing battle_rope swimming ';
+  var OFF = ' power_clean snatch thruster burpee mountain_climber kettlebell_swing battle_rope swimming jump_rope ';
 
   var TYPE = { w: 'weight', b: 'bodyweight', t: 'time' };
 

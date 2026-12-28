@@ -1,6 +1,6 @@
 # 운동 그림 출처와 라이선스
 
-앱에 넣은 그림: 운동 110개. 이 폴더의 그림은 모두 CC BY-SA 4.0이에요. 앱 코드에는 이 조건이 걸리지 않아요.
+앱에 넣은 그림: 운동 109개. 이 폴더의 그림은 모두 CC BY-SA 4.0이에요. 앱 코드에는 이 조건이 걸리지 않아요.
 
 앱의 설정 → 그림 출처에 적은 문구:
 
@@ -137,4 +137,3 @@
 | 천국의 계단 | stairmaster | 맞음 | https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/stair-climber/frame-1.svg | Bryl Lim | CC BY-SA 4.0 |
 | 일립티컬 | elliptical | 맞음 | https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/elliptical/frame-1.svg | Bryl Lim | CC BY-SA 4.0 |
 | 로잉머신 | rowing | 맞음 | https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/rowing/frame-3.svg , https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/rowing/frame-1.svg | Bryl Lim | CC BY-SA 4.0 |
-| 줄넘기 | jump_rope | 맞음 | https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/jump-rope/frame-1.svg | Bryl Lim | CC BY-SA 4.0 |

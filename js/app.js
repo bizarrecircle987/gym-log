@@ -8,7 +8,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const SOLO = window.GYM_SOLO === true; // Claude 없이 혼자 쓰는 웹사이트
 const KEY = 'gym.v1', DRAFT = 'gym.draft', PLAN = 'gym.plan', LATE = 'gym.late', THREE_SRC = 'vendor/three.min.js';
 const LV = ['없음', '적음', '보통', '충분', '많음'], WD = '일월화수목금토';
-const DEF = { quick: false, buzz: true, clack: false, body: null, sync: true, backup: 0, nag: 0, range: { key: '1m', from: '', to: '' }, alias: {}, rest: { on: true, go: true, sec: 90, ex: {}, sound: true, vib: true, awake: true, note: true, keep: false }, lastw: true };
+const DEF = { quick: false, buzz: true, clack: true, body: null, sync: true, backup: 0, nag: 0, range: { key: '1m', from: '', to: '' }, alias: {}, rest: { on: true, go: true, sec: 90, ex: {}, sound: true, vib: true, awake: true, note: true, keep: false }, lastw: true };
 const ico = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 const I = { out: ico('<path d="M9 5H5v14h14v-4M13 4h7v7M20 4l-9 9"/>'), x: ico('<path d="M5 5l14 14M19 5L5 19"/>'), plus: ico('<path d="M12 5v14M5 12h14"/>'), minus: ico('<path d="M5 12h14"/>'), info: ico('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.500M12 7.500v.100"/>'), to: ico('<path d="M4 12h15M13 6l6 6-6 6"/>'), cv: '<svg class="cv" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l8 8-8 8"/></svg>', back: ico('<path d="M15 4l-8 8 8 8"/>'), prev: ico('<path d="M15 4l-8 8 8 8"/>'), next: ico('<path d="M9 4l8 8-8 8"/>'), up: ico('<path d="M12 20V5M5 12l7-7 7 7"/>'), down: ico('<path d="M12 4v15M5 12l7 7 7-7"/>'), pen: ico('<path d="M4 20l1-5L16 4l4 4L9 19z"/>'), dn: '<svg class="dn" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5l6 6 6-6"/></svg>' };
 
@@ -93,7 +93,7 @@ function parseStore(raw) {
   const r = blank(), g = o.settings || {}, cs = Array.isArray(o.custom) ? o.custom : [], rs = Array.isArray(o.routines) ? o.routines : [];
   r.sets = o.sets.map(cleanSet).filter(Boolean); r.custom = cs.map(cleanEx).filter(Boolean); r.routines = rs.map(cleanRoutine).filter(Boolean); r.deleted = cleanDel(o.deleted);
   r.batches = (Array.isArray(o.batches) ? o.batches : []).filter(Array.isArray).slice(-20);
-  Object.assign(r.settings, { quick: g.quick === true, buzz: g.buzz !== false, clack: g.clack === true && num(o.st?.clack, 1, 1e14), /* 직접 켠 적이 있을 때만 */ body: num(g.body, 20, 400) ? g.body : null, sync: g.sync !== false, backup: num(g.backup, 0, 1e14) ? g.backup : 0, nag: num(g.nag, 0, 1e14) ? g.nag : 0, rest: cleanRest(g.rest), lastw: g.lastw !== false });
+  Object.assign(r.settings, { quick: g.quick === true, buzz: g.buzz !== false, clack: g.clack !== false || !num(o.st?.clack, 1, 1e14), /* 직접 끈 적이 있을 때만 꺼요 */ body: num(g.body, 20, 400) ? g.body : null, sync: g.sync !== false, backup: num(g.backup, 0, 1e14) ? g.backup : 0, nag: num(g.nag, 0, 1e14) ? g.nag : 0, rest: cleanRest(g.rest), lastw: g.lastw !== false });
   if (g.range && ['1w', '1m', '3m', '1y', 'custom'].includes(g.range.key)) r.settings.range = { key: g.range.key, from: okDate(g.range.from) ? g.range.from : '', to: okDate(g.range.to) ? g.range.to : '' };
   if (g.alias && typeof g.alias === 'object') for (const k of Object.keys(g.alias)) if (typeof g.alias[k] === 'string') r.settings.alias[k] = g.alias[k];
   for (const k of [...FIELDS, 'batches']) if (num(o.st?.[k], 1, 1e14)) r.st[k] = o.st[k];
@@ -506,7 +506,7 @@ function exHtml(ex, ss, todo, next) { // ss: 한 세트, todo: 아직 안 한 �
   return `<section class="ex${todo.length ? ' todo' : ''}" data-ex="${esc(ex)}"><header>${e ? `<button class="exn" data-exi="${esc(ex)}" aria-label="${esc(e.name)}, 쓰는 근육 보기">${nm}${I.cv}</button>` : `<div class="exn">${nm}</div>`}${todo.length ? `<button class="kg" data-plan="${todo[0].a}" aria-label="${esc(name)} ${esc(kgName(e, x0))}${x0.kg ? 'kg' : ''}, 할 세트 바꾸기">${w}</button>` : `<span class="kg">${w}</span>`}${e ? `<button class="more" data-more="${esc(ex)}" aria-label="${esc(e.name)} 세트 더하기">${I.plus}</button>` : ''}</header>${at.map((b, j) => `<div class="bbl"><div class="sts">${b.plates.map(p => {
     const q = qs[p.i], c = `<span class="c${p.rot ? ' rot' : ''}">${plateIn(p)}</span>`;
     if (gh) return `<div class="st off gh" data-i="0" style="${plateVars({ ...p, x: waitAt(p) })}">${c}</div><p class="gt">${lastOf(ex) ? '지난번 기록' : '첫 세트'}</p>`;
-    return q.s ? `<button class="st${p.thin ? ' thin' : ''}" data-set="${q.s.id}" data-i="${p.i}" data-key="${q.key}" style="${plateVars(p)}" aria-label="${p.i + 1}세트, ${esc(setText(q.s))} 고치기">${c}</button>`
+    return q.s ? `<button class="st${p.thin ? ' thin' : ''}" data-set="${q.s.id}" data-i="${p.i}" data-key="${q.key}" style="${plateVars(p)}" aria-label="${p.i + 1}세트, ${esc(setText(q.s))} 했어요. 누르면 빠지고, 꾹 누르면 고쳐요">${c}</button>`
       : `<button class="st off${next && q.x === next.x ? ' next' : ''}${p.thin ? ' thin' : ''}" data-slot="${q.o.a},${q.o.b}" data-i="${p.i}" data-key="${q.key}" style="${plateVars(p)}" aria-label="${p.i + 1}세트, ${esc(setText({ ...q.x, ex }))} 예정. 누르면 한 걸로 적어요">${c}</button>`;
   }).join('')}${gh ? '' : clipHtml(b.clip, 'clip' + j + '|' + ex)}</div><div class="wl">${labelHtml(b)}${j === n && e && todo.length > 1 && b.right < W - 108 ? `<button class="alld" data-all="${esc(ex)}">모두 했어요</button>` : ''}</div></div>`).join('')}</section>`;
 }
@@ -578,6 +578,22 @@ function wipe(d, ex) {
 function dropSet(id) {
   const s = setById(id); if (!s) return; const k = getPlan()?.items.flatMap(i => i.sets).find(x => x.id === id)?.k, g = removeIds([id], true), back = k ? dropSlots([k]) : () => { }; toast(`${setText(s)} 세트를 지웠어요`, () => { restore(g); back(); });
 }
+/* 원판 누르기. 예정 → 했어요, 한 것 → 바로 빠져요(되돌리기 8초). 숫자는 꾹 눌러 고쳐요.
+   방금 한 원판은 0.7초 동안 빠지지 않고, 방금 하나 뺀 자리로 밀려온 옆 원판도 0.7초 동안 눌리지 않아요 */
+const TWICE = 700, young = new Map(); let lastPlate = { t: -1e9, x: 0, y: 0, out: false };
+function tapPlate(b, e) {
+  if (e.detail && strayed >= 10) return; const q = b.dataset, now = performance.now(), near = e.detail && now - lastPlate.t < TWICE && Math.hypot(e.clientX - lastPlate.x, e.clientY - lastPlate.y) < 32;
+  if (q.set && now - (young.get(q.key) ?? -1e9) < TWICE || near && (q.set || lastPlate.out)) return;
+  if (e.detail) lastPlate = { t: now, x: e.clientX, y: e.clientY, out: !!q.set }; if (q.set) tapOut(b); else doSlot(...q.slot.split(',').map(Number));
+}
+function tapOut(el) {
+  const id = el.dataset.set, s = setById(id); if (!s) return; const ex = s.ex, d0 = day, k = bk(d0, ex), only = countOf(d0, ex).all === 1, gone = el.cloneNode(true), x = parseFloat(el.style.getPropertyValue('--x')), n = $$('.sts', el.closest('.ex')).indexOf(el.closest('.sts')); if (only) bare.set(k, shape(s));
+  const slot = d0 === today() && getPlan()?.items.flatMap(i => i.sets).find(y => y.id === id)?.k, g = removeIds([id], true), back = slot ? dropSlots([slot]) : () => { }; // 재던 쉬는 시간은 그대로
+  handSet('x'); buzz(12); CL.slide(0, s.kg); toast(`${setText(s)} 세트를 뺐어요`, () => { if (only) bare.delete(k); restore(g); back(); if (!slot) renderDay(); });
+  const row = $$('#day .ex').find(y => y.dataset.ex === ex), box = row && ($$('.sts', row)[n] || $$('.sts', row).pop()); if (!box || calm()) return;
+  gone.className = 'st inc mv' + (el.classList.contains('thin') ? ' thin' : ''); ['data-i', 'data-key', 'data-set', 'aria-label'].forEach(a => gone.removeAttribute(a)); gone.tabIndex = -1; gone.setAttribute('aria-hidden', 'true'); box.append(gone);
+  const T = (y, a) => `translate3d(${x}px,${y}px,0) scale(${a})`; gone.animate([{ transform: T(0, 1), opacity: 1 }, { transform: T(-3, 1.05), opacity: 1, offset: .25 }, { transform: T(10, .72), opacity: 0 }], { duration: 170, easing: 'cubic-bezier(.4,0,.9,.6)', fill: 'forwards' }).onfinish = () => gone.remove();
+}
 function askWipe(ex, id, o = {}) { // o: {k 예정한 칸, fix 숫자 고치기도, title}
   const d0 = day, c = countOf(d0, ex), b = ex && bk(d0, ex); if (!c.all) { const was = b && bare.get(b); if (was) { bare.delete(b); renderDay(); toast('빈 봉을 치웠어요', () => { bare.set(b, was); renderDay(); }); } return; }
   const one = id ? setById(id) : o.k && slotByKey(o.k), only = one && c.all === 1;
@@ -598,6 +614,19 @@ function holdable(root, find) {
   root.addEventListener('contextmenu', e => { if (find(e.target)) e.preventDefault(); });
 }
 const buzz = p => { if (cfg().buzz) try { navigator.vibrate?.(p); } catch { } };
+/* 무게 바꾸는 느낌. 한 칸마다 작게(빨리 바꾸면 70ms에 한 번), 손을 떼면 바뀐 무게로 한 번 크게. 진동도 소리와 같은 때, 무거울수록 길게 */
+const heft = (() => {
+  let at = -1e9, run = null; const load = kg => Math.abs(kg) || 1;
+  const o = {
+    step(kg, up) { const now = performance.now(); if (now - at < 70) return; at = now; buzz(up ? 10 : 6); CL.step(load(kg), up); },
+    end(kg, up) { at = performance.now(); buzz(up ? Math.round(24 + 22 * Math.min(1, load(kg) / 140)) : 12); CL.drop(load(kg), up); },
+    /* −/+ 단추: 잇달아 누르는 동안은 한 번의 움직임. 마지막으로 누르고 조금 뒤에 처음과 견줘요. less: 보조 무게는 늘수록 가벼워요 */
+    tap(el, was, kg, less) {
+      if (run?.el !== el) { if (run) { clearTimeout(run.tm); run.end(); } run = { el, from: was }; } const q = run; clearTimeout(q.tm); if (kg !== was) o.step(kg, kg > was !== less);
+      q.end = () => { run = null; if (kg !== q.from) o.end(kg, kg > q.from !== less); }; q.tm = setTimeout(q.end, 240);
+    }
+  }; return o;
+})();
 const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 /* 원판이 꽂히는 맛. 봉을 타고 점점 빨라지다(70~115ms) 옆 원판에 부딪히면, 줄이 살짝 밀렸다가 자리를 잡아요(95ms).
    닿는 순간에 소리·진동·밀림이 함께 와요. 세트는 손을 뗀 때 벌써 들어가 있어서, 움직임은 다음 밀기를 막지 않아요: 화면을 다시 그려도 날던 원판은 그 자리에서 이어져요. */
@@ -626,17 +655,17 @@ const iron = (() => {
       if (tab !== 'log') return; const v = $('#logscroll').getBoundingClientRect(), a = ks.map(k => [k, find(k)]).filter(([k, el]) => { if (!el || was.has(k) || was.has(el.dataset.key)) return false; const c = el.getBoundingClientRect(); return c.bottom > v.top && c.top < v.bottom; }), gap = Math.min(80, 700 / a.length), from = v.width + 6; let heard = -1e3;
       a.forEach(([k, el], i) => { const w = i * gap, mute = calm() ? i > 0 : w - heard < 45; if (!mute) heard = w; slam(() => find(k), from, (thing(k) || {}).kg, w, mute); });
     },
-    stamp(a) { if (!document.hidden) CL.done(); buzz(a.length > 1 ? [14, 30, 14] : 14); if (!calm()) a.forEach((x, i) => { x.style.setProperty('--sd', Math.min(i * 45, 400) + 'ms'); x.classList.add('did'); setTimeout(() => x.classList.remove('did'), 260 + i * 45); }); }
+    stamp(a) { if (!document.hidden) CL.done(); buzz(a.length > 1 ? [14, 30, 14] : 14); const t = performance.now(); young.forEach((v, k) => { if (t - v > 1e3) young.delete(k); }); a.forEach(x => young.set(x.dataset.key, t)); if (!calm()) a.forEach((x, i) => { x.style.setProperty('--sd', Math.min(i * 45, 400) + 'ms'); x.classList.add('did'); setTimeout(() => x.classList.remove('did'), 260 + i * 45); }); }
   };
 })();
 /* 바벨 손짓. 꾹 누르기(holdable)와 한곳에 있어요: 원판 위는 여기, 운동 이름·봉·날짜는 holdable.
    왼쪽으로 밀기 = 한 세트 꽂기, 오른쪽 = 마지막 원판 빼기(한 것도), 두 손가락 = 그 원판의 무게, 예정 원판을 꾹 누른 채 위아래 = 횟수, 그대로 떼면 지우기·고치기 창.
    한 원판은 끌어도 횟수가 안 바뀌어요: 꾹 눌렀다 떼면 창, 움직이면 화면 넘기기. 헷갈리면 언제나 화면 넘기기가 이겨요.
    손을 떼기 전에는 아무것도 저장하지 않아요. 그래서 끊기면(취소) 원래대로. 그동안 다른 그리기는 미뤄요 */
-const HAND = [['s', '왼쪽으로 밀면 한 세트가 들어가요'], ['r', '예정 원판을 꾹 누른 채 위아래로 끌면 횟수예요'], ['w', '원판에 두 손가락을 대고 벌리면 무게가 늘어요']]; let handMem = '';
+const HAND = [['s', '왼쪽으로 밀면 한 세트가 들어가요'], ['r', '예정 원판을 꾹 누른 채 위아래로 끌면 횟수예요'], ['w', '원판에 두 손가락을 대고 벌리면 무게가 늘어요'], ['x', '끝낸 원판을 누르면 빠져요. 숫자는 꾹 눌러 고쳐요']]; let handMem = '';
 const handDid = () => { try { return localStorage.getItem('gym.hand') || handMem; } catch { return handMem; } };
 const handSet = k => { const h = handDid(); if (!h.includes(k)) { handMem = h + k; try { localStorage.setItem('gym.hand', handMem); } catch { } } };
-const handTip = () => HAND.find(([k]) => !handDid().includes(k))?.[1] || (tipDone() ? '' : '이름을 누르면 쓰는 근육을 봐요');
+const handTip = () => HAND.find(([k]) => !handDid().includes(k) && (k !== 'x' || S.sets.some(s => s.date === day)))?.[1] || (tipDone() ? '' : '이름을 누르면 쓰는 근육을 봐요');
 const bars = (() => {
   const EDGE = 40, SLOP = 10, ARM = 72, FLICK = 36, FAST = .3, LIFT = 450, STILL = 6, GRACE = 220, REP = 14, REPS = 10, PAIR = 250, NEAR = 48, NOTCH = 13, MAX = 30;
   const root = $('#day'), ro = document.createElement('div'); ro.id = 'ro'; ro.hidden = true; ro.setAttribute('aria-hidden', 'true'); ro.innerHTML = '<p></p><b></b><small></small>'; document.body.append(ro);
@@ -698,12 +727,12 @@ const bars = (() => {
   function pinchMove(h, a, b, ts) {
     h.a = a; h.b = b; const d = dist(a, b), dt = Math.max(4, ts - (h.lt || ts - 16)); h.lt = ts; if (!h.go) { if (Math.abs(d - h.d0) < 8) return; h.go = 1; h.d = d; return; }
     const v = Math.abs(d - h.d) / dt; h.acc += (d - h.d) * (1 + 2 * clamp((v - .45) / .9, 0, 1)); h.d = d; // 천천히는 한 칸씩, 빠르게는 성큼
-    if (!h.none) { const q = h.acc / NOTCH, n = Math.abs(q - h.n) > .62 ? Math.round(q) : h.n; if (n !== h.n) { const o = B.walkKg(h.x0.kg, n, barKind(h.r.e)); if (o.n !== n) h.acc = o.n * NOTCH; h.n = o.n; if (o.v !== (h.v.kg ?? h.x0.kg)) { h.v = { kg: o.v }; h.end = 0; buzz(8); preview(h); } else if (!h.end) { h.end = 1; buzz([16, 24, 16]); re(ro, 'shk'); } } }
+    if (!h.none) { const q = h.acc / NOTCH, n = Math.abs(q - h.n) > .62 ? Math.round(q) : h.n; if (n !== h.n) { const o = B.walkKg(h.x0.kg, n, barKind(h.r.e)); if (o.n !== n) h.acc = o.n * NOTCH; h.n = o.n; if (o.v !== (h.v.kg ?? h.x0.kg)) { const up = o.v > (h.v.kg ?? h.x0.kg); h.v = { kg: o.v }; h.end = 0; heft.step(o.v, up); preview(h); } else if (!h.end) { h.end = 1; buzz([16, 24, 16]); re(ro, 'shk'); } } }
     pinchDraw(h);
   }
   function pinchDraw(h) {
     const el = plate(h.el, h.i), q = h.at, W = $('#logscroll').clientWidth, s = clamp(h.d / Math.max(q.w, q.h), 1.2, 2), half = q.w * s / 2; put(el, { s: s.toFixed(3), x: clamp(q.x + q.w / 2, half + 8, W - half - 8) - q.w / 2 + 'px' });
-    const kg = h.v.kg ?? h.x0.kg; readout(h, `${h.i + 1}세트`, h.none ? repBig(h.x0) : kgBig(h.r.e, kg), h.none ? h.r.qs[h.i]?.s ? '한 번 누르면 시간을 고쳐요' : '시간은 꾹 눌러 위아래로 끌어요' : kg === h.x0.kg ? '벌리면 무겁게, 오므리면 가볍게' : `${kgName(h.r.e, h.x0)}${h.x0.kg ? 'kg' : ''}에서`, [h.a, h.b]);
+    const kg = h.v.kg ?? h.x0.kg; readout(h, `${h.i + 1}세트`, h.none ? repBig(h.x0) : kgBig(h.r.e, kg), h.none ? h.r.qs[h.i]?.s ? '꾹 눌렀다 떼면 시간을 고쳐요' : '시간은 꾹 눌러 위아래로 끌어요' : kg === h.x0.kg ? '벌리면 무겁게, 오므리면 가볍게' : `${kgName(h.r.e, h.x0)}${h.x0.kg ? 'kg' : ''}에서`, [h.a, h.b]);
   }
 
   // ── 밀기: 꽂기와 빼기
@@ -744,7 +773,7 @@ const bars = (() => {
     const el = rowOf(ex); if (!el || calm()) return; gone.classList.add('inc', 'mv'); gone.classList.remove('arm', 'next', 'hold'); gone.removeAttribute('data-i'); gone.removeAttribute('data-key'); gone.removeAttribute('data-set'); gone.setAttribute('aria-hidden', 'true'); sts(el).append(gone); gone.animate([{ transform: `translate3d(${x}px,0,0)` }, { transform: `translate3d(${$('#logscroll').clientWidth + 10}px,0,0)` }], { duration: 150, easing: 'cubic-bezier(.4,0,.9,.6)', fill: 'forwards' }).onfinish = () => gone.remove();
   }
   function change(h) { // 원판 하나의 무게나 횟수
-    const { ex, r, v } = h, q = r.qs[h.i], x0 = h.x0, same = Object.keys(v).every(k => v[k] === x0[k]); if (same) return renderDay(); handSet('kg' in v ? 'w' : 'r');
+    const { ex, r, v } = h, q = r.qs[h.i], x0 = h.x0, same = Object.keys(v).every(k => v[k] === x0[k]); if (same) return renderDay(); handSet('kg' in v ? 'w' : 'r'); if ('kg' in v) heft.end(v.kg, v.kg > x0.kg);
     const now = { ...x0, ...v }, msg = `${h.i + 1}세트를 ${'kg' in v ? (now.kg ? `${kgName(r.e, now)}kg으로` : '맨몸으로') : now.sec != null ? secf(now.sec) + '로' : now.reps + '회로'} 바꿨어요`;
     if (r.gh) { const k = bk(day, ex); bare.set(k, now); renderDay(); return toast(msg, () => { if (bare.has(k)) bare.set(k, x0); renderDay(); }); }
     if (q.o) { const set = o => { const p = getPlan(), x = p && openSlots(p).find(y => y.x.k === q.o.x.k)?.x; if (x) { Object.assign(x, o); setPlan(p); } render(); }; set(v); return toast(msg, () => set(x0)); }
@@ -793,20 +822,20 @@ const bars = (() => {
 })();
 /* 바벨 쓰는 법: 움직이는 작은 보기 하나. 줄을 누르면 그 손짓을 다시 보여 줘요. 움직임을 줄인 휴대폰에서는 멈춘 그림 */
 function barGuide() {
-  const L = [['왼쪽으로 밀기', '한 세트 넣기. 앞 원판과 같은 무게로'], ['한 번 누르기', '끝낸 세트로 바꾸기. ' + { band: '흰 띠가', chalk: '분필 체크가', clip: '잠금쇠가' }[markOf()] + ' 붙어요'], ['꾹 누른 채 위아래로', '예정 원판의 횟수. 그대로 떼면 지우기'], ['두 손가락으로 벌리기', '같이 대고 벌리면 무겁게, 오므리면 가볍게'], ['오른쪽으로 밀기', '마지막 원판 빼기. 한 것도 바로 빠져요']], calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  const d = sheet('바벨 쓰는 법', `<div id="bg" aria-hidden="true"><div class="bbl"><div class="sts"></div></div><p id="bg-n"></p></div><div class="rows">${L.map(([a, b], i) => `<button class="go" data-g="${i}" aria-pressed="${!i}"><span>${a}<em>${b}</em></span></button>`).join('')}</div><p class="note" style="padding-top:16px;border-top:1px solid var(--line)">끝낸 원판은 끌어도 횟수가 안 바뀌어요. 한 번 누르면 숫자 고치기, 꾹 눌렀다 떼면 지우기예요. 잘못 바꾸거나 빼면 되돌리기를 눌러요. 세트는 +로도 넣어요. 소리와 진동은 설정에서 꺼요.</p>`, '', { cls: 'tall' });
-  const box = d.querySelector('.sts'), say = d.querySelector('#bg-n'); let k = 0, t0 = performance.now();
-  const draw = t => { // t 0~1: 그 손짓의 처음부터 끝까지. 순서대로 이어지는 한 이야기예요
-    const W = box.clientWidth, e = clamp01((t - .15) / .5), z = e * e * (3 - 2 * e), drop = clamp01((t - .15) / .34) * .55 + Math.pow(clamp01((t - .49) / .05), 2) * .45, n = 3, w = k === 3 ? 60 + 2.5 * Math.round(z * 4) : 60, r = k === 2 ? 10 + Math.round(z * 3) : 10, solid = k === 4 || k === 1 && t > .45, nd = solid ? 3 : 2, sets = [10, 10, 10].map((v, i) => ({ kg: i === 2 ? w : 60, reps: i === 2 ? r : v, sec: null })), bar = B.lay(sets, { W: W + 24, ref: 60, cut: markOf() === 'clip' ? { n: nd, w: CLIP } : null })[0], at = bar.plates, l = at[n - 1], out = [];
+  const L = [['왼쪽으로 밀기', '한 세트 넣기. 앞 원판과 같은 무게로'], ['한 번 누르기', '끝낸 세트로 바꾸기. ' + { band: '흰 띠가', chalk: '분필 체크가', clip: '잠금쇠가' }[markOf()] + ' 붙어요'], ['끝낸 원판 누르기', '그 세트가 바로 빠져요'], ['꾹 누른 채 위아래로', '예정 원판의 횟수. 그대로 떼면 지우기'], ['두 손가락으로 벌리기', '같이 대고 벌리면 무겁게, 오므리면 가볍게'], ['오른쪽으로 밀기', '마지막 원판 빼기. 한 것도 바로 빠져요']], calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const d = sheet('바벨 쓰는 법', `<div id="bg" aria-hidden="true"><div class="bbl"><div class="sts"></div></div><p id="bg-n"></p></div><div class="rows">${L.map(([a, b], i) => `<button class="go" data-g="${i}" aria-pressed="${!i}"><span>${a}<em>${b}</em></span></button>`).join('')}</div><p class="note" style="padding-top:16px;border-top:1px solid var(--line)">끝낸 원판의 숫자는 꾹 눌렀다 떼면 고칠 수 있어요. 잘못 바꾸거나 빼면 8초 안에 되돌리기를 눌러요. 세트는 +로도 넣어요. 소리와 진동은 설정에서 꺼요.</p>`, '', { cls: 'tall' });
+  const box = d.querySelector('.sts'), say = d.querySelector('#bg-n'); let k = 0, k0 = 0, t0 = performance.now(); const KEY = [0, 1, 5, 2, 3, 4]; // 줄 → 그림
+  const draw = t => { k = KEY[k0]; // t 0~1: 그 손짓의 처음부터 끝까지. 순서대로 이어지는 한 이야기예요
+    const W = box.clientWidth, e = clamp01((t - .15) / .5), z = e * e * (3 - 2 * e), drop = clamp01((t - .15) / .34) * .55 + Math.pow(clamp01((t - .49) / .05), 2) * .45, n = 3, w = k === 3 ? 60 + 2.5 * Math.round(z * 4) : 60, r = k === 2 ? 10 + Math.round(z * 3) : 10, solid = k === 4 || k === 5 || k === 1 && t > .45, nd = solid ? 3 : 2, sets = [10, 10, 10].map((v, i) => ({ kg: i === 2 ? w : 60, reps: i === 2 ? r : v, sec: null })), bar = B.lay(sets, { W: W + 24, ref: 60, cut: markOf() === 'clip' ? { n: nd, w: CLIP } : null })[0], at = bar.plates, l = at[n - 1], out = [];
     const x = k === 0 ? W + 10 + (l.x - W - 10) * drop : k === 4 ? l.x + (W + 10 - l.x) * z : l.x, s = k === 2 && t > .1 && t < .85 ? 1.15 : k === 3 && t < .85 ? 1.1 + z * .2 : 1, bump = k === 0 && t > .54 && t < .58 ? -3 : 0;
-    at.forEach((q, i) => out.push(`<div class="st mv${i < nd ? '' : ' off'}${i === 2 && s > 1 ? ' hold' : ''}" style="${plateVars({ ...q, x: (i === 2 ? x : q.x) + bump })};--s:${i === 2 ? s : 1}"><span class="c">${plateIn(q)}</span></div>`)); out.push(clipHtml(k === 4 && z > .1 ? at[1].x + at[1].w + 1 : bar.clip));
+    const gone = k === 5 && t > .5; at.forEach((q, i) => gone && i === 2 && t > .56 || out.push(`<div class="st mv${i < nd ? '' : ' off'}${i === 2 && s > 1 ? ' hold' : ''}" style="${plateVars({ ...q, x: (i === 2 ? x : q.x) + bump })};--s:${i === 2 ? gone ? 1 - (t - .5) * 5 : s : 1}"><span class="c">${plateIn(q)}</span></div>`)); out.push(clipHtml(k === 4 && z > .1 || gone ? at[1].x + at[1].w + 1 : bar.clip));
     const cx = x + l.w / 2, dot = (a, b, on = 1) => `<i class="dot" style="left:${a}px;top:${b}px;opacity:${on}"></i>`, on = t < .8 ? 1 : 0;
-    if (k === 0 || k === 4) out.push(dot(cx, 60, on)); if (k === 1) out.push(dot(cx, 60, t > .3 && t < .6 ? 1 : .35)); if (k === 2) out.push(dot(cx, 66 - z * 48, on)); if (k === 3) out.push(dot(cx - 18 - z * 22, 74 + z * 14, on), dot(cx + 18 + z * 22, 24 - z * 14, on));
-    box.innerHTML = out.join(''); say.textContent = k === 2 ? `${r}회` : k === 3 ? `${kgf(w)}kg` : k === 1 ? (solid ? '했어요' : '예정') : L[k][0];
+    if (k === 0 || k === 4) out.push(dot(cx, 60, on)); if (k === 1 || k === 5) out.push(dot(cx, 60, t > .3 && t < .6 ? 1 : .35)); if (k === 2) out.push(dot(cx, 66 - z * 48, on)); if (k === 3) out.push(dot(cx - 18 - z * 22, 74 + z * 14, on), dot(cx + 18 + z * 22, 24 - z * 14, on));
+    box.innerHTML = out.join(''); say.textContent = k === 2 ? `${r}회` : k === 3 ? `${kgf(w)}kg` : k === 1 ? (solid ? '했어요' : '예정') : k === 5 ? (gone ? '빠졌어요' : '했어요') : L[k0][0];
   }, clamp01 = v => Math.max(0, Math.min(1, v));
-  const pick = i => { k = i; t0 = performance.now(); $$('[data-g]', d).forEach(b => b.setAttribute('aria-pressed', +b.dataset.g === i)); if (calm) draw(.6); };
+  const pick = i => { k0 = i; t0 = performance.now(); $$('[data-g]', d).forEach(b => b.setAttribute('aria-pressed', +b.dataset.g === i)); if (calm) draw(.6); };
   d.querySelector('.rows').onclick = e => { const b = e.target.closest('[data-g]'); if (b) pick(+b.dataset.g); }; pick(0); if (calm) return;
-  const f = now => { if (!d.isConnected) return; const t = (now - t0) / 2600; if (t >= 1) pick((k + 1) % L.length); draw(clamp01(t >= 1 ? 0 : t)); requestAnimationFrame(f); }; requestAnimationFrame(f);
+  const f = now => { if (!d.isConnected) return; const t = (now - t0) / 2600; if (t >= 1) pick((k0 + 1) % L.length); draw(clamp01(t >= 1 ? 0 : t)); requestAnimationFrame(f); }; requestAnimationFrame(f);
 }
 function planOff() { const p = getPlan(); if (!p) return; [...bare.keys()].forEach(k => { if (k.startsWith(today() + '|')) bare.delete(k); }); const n = openSlots(p).length, back = dropSlots(openSlots(p).map(o => o.x.k)); dayFresh = true; renderDay(); toast(`예정 ${n}세트를 치웠어요`, back); }
 
@@ -932,8 +961,8 @@ function bindForm(d, fn) { // fn(k, 값, 더한 만큼, 칸, 틀)
   d.addEventListener('input', e => { const c = e.target.closest('.cell'); if (!c) return; c.classList.remove('bad'); stepText(c.closest('.rf')); bar(); fn?.(c.dataset.k, read(e.target, c.dataset.k !== 'kg'), 0, e.target, c.closest('.rf')); });
   d.addEventListener('click', e => {
     const c = e.target.closest('.cell'); if (c) { if (c.classList.contains('on')) { if (e.target.tagName !== 'INPUT') c.querySelector('input').focus(); } else choose1(c); return; }
-    const b = e.target.closest('[data-st]'); if (!b) return; const f = b.closest('.rf'), i = f.querySelector(`[data-k="${b.dataset.st}"] input`), by = stepOf(b);
-    if (i.value !== '' || !i.placeholder) i.value = Math.round(Math.max(b.dataset.st === 'kg' ? 0 : 1, (read(i) ?? 0) + by) * 100) / 100;
+    const b = e.target.closest('[data-st]'); if (!b) return; const f = b.closest('.rf'), i = f.querySelector(`[data-k="${b.dataset.st}"] input`), by = stepOf(b), was = read(i);
+    if (i.value !== '' || !i.placeholder) i.value = Math.round(Math.max(b.dataset.st === 'kg' ? 0 : 1, (read(i) ?? 0) + by) * 100) / 100; if (b.dataset.st === 'kg' && typeof read(i) === 'number') heft.tap(i.id + (f.dataset.u || ''), typeof was === 'number' ? was : 0, read(i), /보조/.test(i.closest('.cell').textContent));
     i.closest('.cell').classList.remove('bad'); fn?.(b.dataset.st, read(i, b.dataset.st !== 'kg'), by, i, f); stepText(f); bar();
   });
 }
@@ -974,7 +1003,7 @@ function posesOn(d) { // 큰 그림이 오기 전과 못 받았을 때는 작은
 }
 const web = (href, t, n) => `<a class="go" target="_blank" rel="noopener noreferrer" href="${href}"><span>${t}<em>${n}</em></span>${I.out}</a>`;
 function credits() {
-  sheet('그림 출처', `<p>누구나 써도 된다고 공개된 그림을 가져와 자르고, 선 굵기를 맞추고, 쇠색으로 칠했어요. 다듬은 그림도 같은 조건(CC BY-SA 4.0)으로 쓸 수 있어요.</p><div class="rows" style="margin-top:16px">${web('https://github.com/everkinetic/data', 'Everkinetic', '운동 그림, CC BY-SA 4.0')}${web('https://github.com/bryllim/workout-guide', 'Bryl Lim, Workout Guide', '운동 그림, CC BY-SA 4.0')}${web('https://creativecommons.org/licenses/by-sa/4.0/', 'CC BY-SA 4.0', '이용 조건 (영어)')}${web(PDIR + 'LICENSES.md', '그림마다 출처', '원본 주소와 만든 이')}</div>`, '', { cls: 'tall' });
+  sheet('그림과 소리 출처', `<p>누구나 써도 된다고 공개된 그림을 가져와 자르고, 선 굵기를 맞추고, 쇠색으로 칠했어요. 다듬은 그림도 같은 조건(CC BY-SA 4.0)으로 쓸 수 있어요.</p><div class="rows" style="margin-top:16px">${web('https://github.com/everkinetic/data', 'Everkinetic', '운동 그림, CC BY-SA 4.0')}${web('https://github.com/bryllim/workout-guide', 'Bryl Lim, Workout Guide', '운동 그림, CC BY-SA 4.0')}${web('https://creativecommons.org/licenses/by-sa/4.0/', 'CC BY-SA 4.0', '이용 조건 (영어)')}${web(PDIR + 'LICENSES.md', '그림마다 출처', '원본 주소와 만든 이')}</div><p style="margin-top:24px">원판 소리는 진짜 쇠를 녹음한 소리예요. Soundscape_Leuphana, ZusIsKing, mickyman5000, ldezem 님이 누구나 쓰도록(CC0) 공개했어요.</p><div class="rows" style="margin-top:16px">${web('snd/LICENSES.md', '소리마다 출처', '원본 주소와 녹음한 이')}</div>`, '', { cls: 'tall' });
 }
 
 // 운동 고르기
@@ -1623,17 +1652,17 @@ function settings() {
   const d = sheet('설정', `<div class="set"><h3>화면</h3><div class="seg" id="s-theme" role="group" aria-label="화면 밝기">${[['light', '낮'], ['dark', '밤'], ['auto', '휴대폰대로']].map(([k, t]) => `<button data-tm="${k}" aria-pressed="${window.GYM_THEME.pick === k}">${t}</button>`).join('')}</div></div>
 <div class="set" id="s-rest"></div>
 <div class="set"><h3>적기</h3>${sw('s-quick', c.quick, '확실하면 바로 저장', '모두 알아들었으면 확인하지 않고 적어요')}<label class="kv"><b>내 몸무게<em>맨몸 운동 계산에만 써요. 비우면 70kg</em></b>${numIn('s-body', c.body, 'kg', 'decimal', '몸무게').replace('<label', '<span').replace('</label>', '</span>')}</label></div>
-<div class="set"><h3>바벨</h3>${row('s-bar', '바벨 쓰는 법')}${sw('s-buzz', c.buzz, '손끝 진동', '원판이 꽂히거나 숫자가 바뀔 때')}${sw('s-clack', c.clack, '원판 소리', '꽂히고 빠질 때. 크기는 미디어 볼륨을 따라요')}</div>
+<div class="set"><h3>바벨</h3>${row('s-bar', '바벨 쓰는 법')}${sw('s-buzz', c.buzz, '손끝 진동', '원판이 꽂히거나 숫자가 바뀔 때')}${sw('s-clack', c.clack, '원판 소리', '꽂히고 빠질 때, 무게를 바꿀 때. 크기는 미디어 볼륨을 따라요')}</div>
 <div class="set"><h3>내 기록 ${n0(real.sets.length)}세트</h3>${SOLO ? '' : `${sw('s-sync', c.sync, '온라인 저장', '다른 기기에서도 같은 기록이 보여요')}<p class="note" id="sync-why"></p>${row('s-wipe', '온라인에 올린 기록 지우기', '', c.sync ? ' hidden' : '')}`}${row('s-save', '백업 파일 저장', SOLO ? '기록은 이 휴대폰에만 있어요. 가끔 남겨 두세요' : '')}${SOLO && shareFile() ? row('s-share', '백업을 다른 앱으로 보내기') : ''}${row('s-load', '백업 불러오기')}${kept().length ? row('s-kept', '읽지 못한 원본 보기') : ''}<div id="s-io"></div><input type="file" id="s-file" class="sr" tabindex="-1" aria-label="백업 파일" accept=".json,application/json,text/plain"></div>
 <div class="set" id="s-custom"></div>
-<div class="set"><h3>앱</h3>${SOLO ? `<div id="s-solo"${solo.installed() ? ' hidden' : ''}>${window.GYM_INSTALL ? '' : '<p class="note">홈 화면에 두려면 Chrome 메뉴(⋮)의 ‘홈 화면에 추가’를 눌러 주세요.</p>'}${row('s-inst', '앱으로 설치', '홈 화면에서 바로 열어요', window.GYM_INSTALL ? '' : ' hidden')}</div>` : ''}${row('s-demo', demo ? '예시 나가기' : '예시 기록 둘러보기')}${row('s-pics', '그림 출처')}${row('s-del', '모두 지우기', '기록, 루틴, 내가 만든 운동')}<div id="s-delbox"></div>${SOLO ? '<p class="note" style="padding-top:16px;border-top:1px solid var(--line)">말한 소리는 글로 바꾸려고 Chrome이 Google에 보내요. 앱은 소리를 저장하지 않아요.</p>' : ''}</div>`, '', { cls: 'tall' }); restSet(d.querySelector('#s-rest'));
+<div class="set"><h3>앱</h3>${SOLO ? `<div id="s-solo"${solo.installed() ? ' hidden' : ''}>${window.GYM_INSTALL ? '' : '<p class="note">홈 화면에 두려면 Chrome 메뉴(⋮)의 ‘홈 화면에 추가’를 눌러 주세요.</p>'}${row('s-inst', '앱으로 설치', '홈 화면에서 바로 열어요', window.GYM_INSTALL ? '' : ' hidden')}</div>` : ''}${row('s-demo', demo ? '예시 나가기' : '예시 기록 둘러보기')}${row('s-pics', '그림과 소리 출처')}${row('s-del', '모두 지우기', '기록, 루틴, 내가 만든 운동')}<div id="s-delbox"></div>${SOLO ? '<p class="note" style="padding-top:16px;border-top:1px solid var(--line)">말한 소리는 글로 바꾸려고 Chrome이 Google에 보내요. 앱은 소리를 저장하지 않아요.</p>' : ''}</div>`, '', { cls: 'tall' }); restSet(d.querySelector('#s-rest'));
   const q = s => d.querySelector(s), io = q('#s-io'); paintSync();
   q('#s-theme').onclick = e => { const b = e.target.closest('[data-tm]'); if (b) window.GYM_THEME.set(b.dataset.tm); };
   if (SOLO) { q('#s-inst').onclick = () => solo.install(); if (q('#s-share')) q('#s-share').onclick = async () => { try { await navigator.share({ files: [shareFile()], title: '운동 기록 백업' }); setCfg('backup', Date.now()); notice(); toast('백업을 보냈어요'); } catch (e) { if (e?.name !== 'AbortError') toast('보내지 못했어요. 백업 파일 저장을 눌러 주세요'); } }; }
   else q('#s-sync').onclick = () => { setCfg('sync', !cfg().sync); cloud.apply(); };
   if (!SOLO) q('#s-wipe').onclick = () => confirmSheet('온라인 기록을 지울까요?', '온라인 사본만 지워요. 휴대폰 기록은 그대로 남아요. 다른 기기에서 온라인 저장이 켜져 있으면 그 기기의 기록이 다시 올라갈 수 있어요.', '온라인에서 지우기', () => (toast('온라인 기록을 지우고 있어요'), cloud.wipe().then(n => toast(n ? '온라인 기록을 지웠어요' : '온라인에 올린 기록이 없어요'), e => toast(e instanceof Error ? e.message : '지우지 못했어요. 잠시 뒤 다시 해 주세요.'))));
   q('#s-quick').onclick = e => { setCfg('quick', !cfg().quick); e.currentTarget.setAttribute('aria-checked', cfg().quick); };
-  q('#s-bar').onclick = () => barGuide(); q('#s-buzz').onclick = e => { setCfg('buzz', !cfg().buzz); e.currentTarget.setAttribute('aria-checked', cfg().buzz); buzz(18); }; q('#s-clack').onclick = e => { setCfg('clack', !cfg().clack); e.currentTarget.setAttribute('aria-checked', cfg().clack); CL.hit(60); };
+  q('#s-bar').onclick = () => barGuide(); q('#s-buzz').onclick = e => { setCfg('buzz', !cfg().buzz); e.currentTarget.setAttribute('aria-checked', cfg().buzz); buzz(18); }; q('#s-clack').onclick = e => { setCfg('clack', !cfg().clack); e.currentTarget.setAttribute('aria-checked', cfg().clack); if (cfg().clack) CL.load().then(() => CL.hit(60)); };
   q('#s-body').onchange = e => { const v = read(e.target); if (e.target.value.trim() && !(v >= 20 && v <= 400)) { toast('20에서 400 사이로 적어 주세요'); e.target.value = cfg().body ?? ''; return; } setCfg('body', v || null); kc = null; render(); };
   const copyBox = (why, raw) => { io.innerHTML = `<p class="note" style="margin-top:8px">${esc(why)} 아래 글을 복사해 메모장 같은 곳에 붙여 두세요.</p><textarea id="s-out" readonly aria-label="백업 글"></textarea><button class="btn line" id="s-copy">복사</button>`; q('#s-out').value = raw || backupJson(); q('#s-copy').onclick = () => { const t = q('#s-out'); (navigator.clipboard?.writeText(t.value) || Promise.reject()).then(() => toast('복사했어요'), () => { t.focus(); t.select(); toast('글을 길게 눌러 복사해 주세요'); }); }; };
   if (q('#s-kept')) q('#s-kept').onclick = () => copyBox('읽지 못해 따로 보관한 원본이에요.', kept().map(k => localStorage.getItem(k)).join('\n'));
@@ -1761,27 +1790,33 @@ const solo = (() => {
     }
   };
 })();
+let noticeAt = -1e9;
 function notice() {
-  const n = demo ? null : solo.notice(), p = $('#notice'); p.hidden = !n; if (!n) { p.innerHTML = ''; return; }
-  p.innerHTML = `<span>${esc(n.t)}</span><button class="link">${esc(n.b)}</button>${n.x ? `<button class="ic" aria-label="알림 닫기">${I.x}</button>` : ''}`;
+  const n = demo ? null : solo.notice(), p = $('#notice'); if (n && (p.hidden || p.firstChild?.textContent !== n.t)) noticeAt = performance.now(); p.hidden = !n; if (!n) { p.innerHTML = ''; return; }
+  p.innerHTML = `<span>${esc(n.t)}</span><button class="link"${n.go === askNote ? ' data-ask' : ''}>${esc(n.b)}</button>${n.x ? `<button class="ic" aria-label="알림 닫기">${I.x}</button>` : ''}`;
   p.children[1].onclick = n.go; if (n.x) p.children[2].onclick = n.x;
 }
 
 // ── 연결
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-rk],[data-act],[data-tab],[data-set],[data-slot],[data-plan],[data-all],[data-more],[data-eg],[data-go]'); if (!b || b.closest('dialog')) return; const q = b.dataset;
-  if (q.rk) { setRange({ key: q.rk }); reRange(); } else if (q.tab) show(q.tab); else if (q.set) editSet(q.set); else if (q.more) manual(q.more, true); else if (q.go) { if (tab !== 'log') show('log'); go(q.go); }
-  else if (q.slot) doSlot(...q.slot.split(',').map(Number)); else if (q.plan) slotSheet(+q.plan); else if (q.all) doAll(q.all);
+  const b = e.target.closest('[data-rk],[data-act],[data-tab],[data-set],[data-slot],[data-plan],[data-all],[data-more],[data-eg],[data-go]'); if (!b || b.closest('dialog')) return; const q = b.dataset; if (q.set || q.slot) return tapPlate(b, e);
+  if (q.rk) { setRange({ key: q.rk }); reRange(); } else if (q.tab) show(q.tab); else if (q.more) manual(q.more, true); else if (q.go) { if (tab !== 'log') show('log'); go(q.go); }
+  else if (q.plan) slotSheet(+q.plan); else if (q.all) doAll(q.all);
   else if (q.eg) { setDraft(q.eg); write(); }
   else ({ settings, guide, period, routines, key: calKey, 'plan-off': planOff, manual: () => picker('운동 고르기', id => manual(id)), 'demo-on': () => setDemo(true), 'demo-off': () => setDemo(false), seen: () => { try { localStorage.setItem('gym.seen', unseen()); } catch { } paintBanner(); } })[q.act]?.();
 });
 /* 길게 눌러 연 창이 손을 떼는 순간 닫히거나, 화면이 바뀐 뒤 같은 자리를 두 번 누른 것이 다른 단추로 가지 않게 */
 let eatUp = false, lastTap = { t: -1e9, x: 0, y: 0, k: '' };
-let downAt = 0; addEventListener('pointerdown', () => { eatUp = false; downAt = performance.now(); }, true);
+let downAt = 0, downP = null; addEventListener('pointerdown', e => { eatUp = false; downAt = performance.now(); downP = e; }, true);
+let strayed = 0; addEventListener('pointerdown', () => { strayed = 0; }, true); ['pointermove', 'pointerup'].forEach(t => addEventListener(t, e => { if (downP && e.pointerId === downP.pointerId) strayed = Math.max(strayed, Math.hypot(e.clientX - downP.clientX, e.clientY - downP.clientY)); }, true));
+/* 알림 허락 창으로 가는 단추는 그 단추를 짧게 톡 눌렀을 때만. 얹어 둔 엄지, 길게 누르기, 근처를 누른 것, 방금 나타난 줄은 아니에요 */
+const ASK = '#notice [data-ask],[data-rw=note]', inside = (r, p) => p && p.clientX >= r.left && p.clientX <= r.right && p.clientY >= r.top && p.clientY <= r.bottom, // Chrome은 근처를 눌러도 단추로 쳐 줘서 진짜 닿은 곳을 봐요
+  realTap = b => performance.now() - downAt <= HOLD && inside(b.getBoundingClientRect(), downP) && performance.now() - noticeAt > 400;
 addEventListener('click', e => {
   const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
   if (eatUp) { eatUp = false; return stop(); }
   if (e.detail && performance.now() - downAt > HOLD && e.target.closest?.('[data-all],[data-act=plan-off]')) return stop(); // 얹어 둔 손가락이 여러 세트를 한꺼번에 바꾸지 않게
+  const ask = e.target.closest?.(ASK); if (ask && (!e.isTrusted || e.detail && !realTap(ask))) return stop();
   if (!e.detail) return; // 키보드
   const b = e.target.closest?.('button,summary,input,textarea,a'), k = b ? b.id + JSON.stringify(b.dataset) : '', now = performance.now(), twice = now - lastTap.t < 400 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 24;
   if (twice && k !== lastTap.k) return stop();
