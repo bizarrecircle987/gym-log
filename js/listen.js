@@ -260,7 +260,7 @@
     if (o.partial) { var tl = tail(raw); if (tl) { hold = { text: tl.text, value: P.number(tl.num) }; raw = tl.rest; } }
     var notDone = NOTDONE.test(raw), soft = SOFT.test(raw), body = P.labels(raw.replace(/\?/g, ' '));
     [LATER, AWAY].forEach(function (r) { body = body.replace(r, function (m) { away.push(m.trim()); return ' '; }); });
-    var ctx = { lastEx: o.lastEx, today: o.today, routines: o.routines }, f = repair(body, !!o.gym), r = P.parse(f.text, ctx);
+    var ctx = { lastEx: o.lastEx, today: o.today, routines: o.routines }, f = repair(P.perSet(body), !!o.gym), r = P.parse(f.text, ctx);
     if (!f.again && r.items.some(function (i) { return i.ex; }) && /\d{3}|\d\d\s?세트/.test(f.text)) { var fx = []; var t2 = unglue(f.text, fx); if (fx.length) { f.text = t2; f.fixed = f.fixed.concat(fx); r = P.parse(t2, ctx); } }
     // '벤치 60킬로 열분' → 열 번
     if (r.items.some(function (i) { var e = D.byId(i.ex); return e && e.type !== 'time' && i.sets.some(function (s) { return s.sec !== null && s.sec % 60 === 0 && s.sec <= 1800; }); })) {

@@ -1,6 +1,6 @@
 /* 지하 헬스장에서도 열리게 앱 파일을 통째로 담아 둬요. 운동 기록은 여기 담지 않아요.
    파일을 고친 뒤에는 `node tools/stamp.js`로 VERSION과 FILES를 새로 써 주세요. */
-const VERSION = '926ff944a583';
+const VERSION = '796f7d860d88';
 const FILES = ["./","css/app.css","fonts/anton.woff2","fonts/black-han-sans.woff2","fonts/noto-sans-kr-500.woff2","fonts/noto-sans-kr-800.woff2","icons/cast.webp","icons/icon-192.png","icons/icon-512.png","icons/maskable-192.png","icons/maskable-512.png","js/app.js","js/art.js","js/body3d.js","js/boot.js","js/calc.js","js/data.js","js/listen.js","js/parser.js","js/stats.js","js/timer.js","manifest.webmanifest","vendor/three.min.js"];
 const PRE = 'gym:' + self.registration.scope + ':', NAME = PRE + VERSION;
 self.addEventListener('install', e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));

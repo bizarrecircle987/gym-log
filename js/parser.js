@@ -215,6 +215,11 @@
     if (!n.needUnit && !u && (n.end >= s.length || s[n.end] === ' ')) return n;
     return null;
   }
+  // '40 세트당 12개', '한 세트마다 10회', '4세트 한 세트에 8개': 세트 수가 아니라 '한 세트에 몇 개'예요. '매'로 바꿔 앞 숫자가 세트로 붙지 않게
+  function perSet(text) {
+    return text.replace(/(?:(^|[^\d.])(?:한|1|일|매|각)\s*)?(?:세트|셋트|쎄트|새트)\s*(?:당|마다|별로|별)(?:에|은|는)?(?=\s|\d|$)/g, function (m, a) { return (a || '') + ' 매 '; })
+      .replace(/((?:[2-9]|[1-3]\d|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:세트|셋트))((?:를|을|로|는|은|씩|인데|했는데|했고)?[\s,]+)(?:한|1)\s*(?:세트|셋트)에(?:는)?\s+(?!.*(?:세트|셋트)에)/, '$1$2매 ');
+  }
   function labels(text) {
     var s = lower(text), out = '', i = 0, seen = false, rep = false, e0;
     if (!/무게|중량|웨이트|횟수|회수|햇수|횟 수|반복|세트|셋트|새트|쎄트/.test(s)) return text;
@@ -776,7 +781,7 @@
   function parse(text, ctx) {
     ctx = ctx || {};
     var today = ctx.today || localToday(), idx = getIndex(), command = null;
-    var raw = clean(labels(clean(text))), s, bare = false;
+    var raw = clean(labels(perSet(clean(text)))), s, bare = false;
     var own = ownRoutine(text, ctx.routines); if (own) return { items: [], leftovers: '', command: 'routine', name: own };
     var rt = ROUTINE.exec(raw); if (rt && (rt[1] || '').length <= 24 && !/[,，]|(?:kg|킬로|세트|회)/.test(rt[1] || '')) return { items: [], leftovers: '', command: 'routine', name: (rt[1] || '').replace(ROUTINE_PRE, '').trim() };
     var us = UNDOS1.exec(raw) || (bare = !!UNDOS2.exec(raw), UNDOS2.exec(raw)), count = null, um;
@@ -949,7 +954,7 @@
   }
   // 별칭과 똑같은 이름이면 그 운동 id
   function known(name) { return getIndex().map[key(name)] || null; }
-  var api = { labels: labels, labelEnd: labelEnd, cancelled: cancelled, parse: parse, number: number, known: known, guess: guess, near: near, opens: opens, jamo: jamo, dist: dist };
+  var api = { labels: labels, perSet: perSet, labelEnd: labelEnd, cancelled: cancelled, parse: parse, number: number, known: known, guess: guess, near: near, opens: opens, jamo: jamo, dist: dist };
   root.GymParser = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
