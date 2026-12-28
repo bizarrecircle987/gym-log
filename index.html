@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<script src="js/boot.js"></script>
+<title>운동 기록</title>
+<meta name="claude:search" content="말하거나 적으면 저장되는 한국어 운동 기록 앱이에요. 하루 루틴을 글로 적어 두고, 기간별로 중량·횟수·볼륨이 어떻게 달라졌는지 그래프로 보고, 돌려 볼 수 있는 3D 몸에서 근육별 자극량을, 운동마다 어떤 근육을 쓰는지를 확인해요. 헬스 일지, 운동 일기, workout log, gym tracker.">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<meta name="theme-color" content="#17181b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <div id="banner" role="status" hidden></div>
+
+  <main id="v-log" class="view">
+    <header class="top">
+      <div class="datenav">
+        <button id="d-prev" class="ic" aria-label="하루 전"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button>
+        <button id="d-pick" aria-label="날짜 고르기"><b id="d-main"></b><span id="d-sub"></span></button>
+        <button id="d-next" class="ic" aria-label="하루 뒤"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button>
+      </div>
+      <button class="ic" data-act="settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M3 7h8M17 7h4M3 17h4M13 17h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button>
+    </header>
+    <p id="notice" role="status" hidden></p>
+    <div id="day" class="scroller"></div>
+    <section id="composer" aria-label="운동 적기">
+      <p id="mic-msg" role="status" hidden></p>
+      <label class="sr" for="draft">오늘 한 운동</label>
+      <textarea id="draft" rows="1" autocomplete="off" placeholder="예) 벤치 60에 10개 3세트"></textarea>
+      <div class="keys">
+        <button id="b-add" class="btn plain" data-act="manual"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>직접 추가</button>
+        <button id="b-mic" aria-label="말로 적기" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3.5"/></svg></button>
+        <button id="b-write" class="btn ink">적기</button>
+      </div>
+    </section>
+  </main>
+
+  <main id="v-graph" class="view" hidden>
+    <header class="top"><h1>그래프</h1><button class="ic" data-act="settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M3 7h8M17 7h4M3 17h4M13 17h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button></header>
+    <div class="range" id="r-graph"></div>
+    <div id="graph" class="scroller"></div>
+  </main>
+
+  <main id="v-body" class="view" hidden>
+    <header class="top"><h1>몸</h1><button class="btn line find" data-act="guide"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.500 15.500L21 21"/></svg>운동 찾아보기</button><button class="ic" data-act="settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M3 7h8M17 7h4M3 17h4M13 17h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg></button></header>
+    <div class="range" id="r-body"></div>
+    <div class="scroller" id="bodyscroll">
+      <div id="stage" class="stage"><div id="rig">
+        <div id="b3d"></div>
+        <div id="b3d-msg" role="status"></div>
+        <div class="fb" id="fb" hidden><button data-view="front" aria-pressed="false">앞</button><button data-view="back" aria-pressed="false">뒤</button></div>
+      </div></div>
+      <ul id="legend" aria-label="자극 단계">
+        <li><i class="l0"></i>없음</li><li><i class="l1"></i>적음</li><li><i class="l2"></i>보통</li><li><i class="l3"></i>충분</li><li><i class="l4"></i>많음</li>
+      </ul>
+      <div id="muscle"></div>
+    </div>
+  </main>
+
+  <nav id="tabs" aria-label="화면">
+    <button data-tab="log"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h9"/></svg>기록</button>
+    <button data-tab="graph"><svg viewBox="0 0 24 24"><path d="M3 18l6-7 4 4 8-10"/></svg>그래프</button>
+    <button data-tab="body"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.500" r="2.500"/><path d="M4 9.500c5 1.500 11 1.500 16 0M9 10.500v11M15 10.500v11M9 15h6"/></svg>몸</button>
+  </nav>
+</div>
+<div id="toast" popover="manual" role="status"><span></span><button type="button" hidden>되돌리기</button></div>
+<noscript>이 앱은 자바스크립트가 켜져 있어야 써요.</noscript>
+<script src="js/data.js"></script>
+<script src="js/parser.js"></script>
+<script src="js/stats.js"></script>
+<script src="js/body3d.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

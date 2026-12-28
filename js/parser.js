@@ -1,0 +1,773 @@
+/* 한국어 음성 → 운동 기록. window.GymParser
+   흐름: 글자 → 토큰(운동/숫자+단위/날짜/말) → 운동별로 묶기 → 단위 없는 숫자의 역할 추정 → 세트 만들기 */
+(function (root) {
+  'use strict';
+  var DATA = root.GymData || (typeof require !== 'undefined' ? require('./data.js') : null);
+
+  // ───────────────────────── 글자 다듬기
+  // 자리수가 바뀌지 않는 치환만 해요 (원문 위치를 그대로 쓰기 위해)
+  var CANON = [['렛', '랫'], ['래그', '레그'], ['밴치', '벤치'], ['푸시', '푸쉬'], ['프래스', '프레스'], ['푸레스', '프레스'],
+    ['덤밸', '덤벨'], ['댐벨', '덤벨'], ['덤블', '덤벨'], ['래터럴', '레터럴'], ['레트럴', '레터럴'],
+    ['케이불', '케이블'], ['캐이블', '케이블'], ['바밸', '바벨'], ['대드', '데드'], ['스쾃트', '스쿼트'], ['익스탠', '익스텐'],
+    ['씨티드', '시티드'], ['레이스', '레이즈']]
+    .filter(function (p) { return p[0] !== p[1] && p[0].length === p[1].length; });
+  function canon(s) {
+    CANON.forEach(function (p) { s = s.split(p[0]).join(p[1]); });
+    return s;
+  }
+  function lower(s) { // 길이가 유지되는 소문자화
+    return s.replace(/[A-Z]/g, function (c) { return c.toLowerCase(); });
+  }
+  function clean(text) {
+    var s = String(text == null ? '' : text).normalize('NFC');
+    s = s.replace(/㎏/g, 'kg').replace(/㎞/g, 'km').replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); });
+    s = s.replace(/(\d),(?=\d{3}(?!\d))/g, '$1');            // 1,000
+    s = s.replace(/(\d)\s*[~∼〜]\s*(?=\d)/g, '$1~');
+    s = s.replace(/(\d)\s*[xX×✕*]\s*(?=\d)/g, '$1 ');          // 60x10x5
+    s = s.replace(/(^|[^\d\/])(\d{1,3}(?:\/\d{1,3}){2,})(?![\d\/])/g, function (m, a, b) { return a + b.replace(/\//g, ' '); }); // 12/12/10회
+    s = s.replace(/(kg|킬로|키로|회|개)\s*[xX×✕*]\s*(?=\d)/g, '$1 ');
+    s = s.replace(/(^|[^\d])\.|\.(?!\d)/g, '$1 ');
+    return s.replace(/[,!?;:'"“”‘’()\[\]{}…·×✕*=_|\n\r\t，。、@#]/g, ' ').replace(/-/g, ' ').replace(/ /g, ' ');
+  }
+  function key(s) { return canon(lower(String(s))).replace(/[\s\-_.]/g, ''); }
+
+  var HAN = /[가-힣]/, DIG = /[0-9]/;
+  function isWordCh(c) { return !!c && !/\s/.test(c); }
+
+  // ───────────────────────── 자모 거리
+  var CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ', JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ',
+    JONG = ['', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+  function jamo(s) {
+    var o = '';
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i) - 0xAC00;
+      if (c < 0 || c > 11171) { o += s[i]; continue; }
+      var a = CHO[Math.floor(c / 588)];
+      if (a !== 'ㅇ') o += a;
+      o += JUNG[Math.floor(c % 588 / 28)] + JONG[c % 28];
+    }
+    return o;
+  }
+  var NEAR = {};
+  ['ㅐㅔ', 'ㅒㅖ', 'ㅙㅚ', 'ㅙㅞ', 'ㅚㅞ', 'ㅓㅗ', 'ㅡㅜ', 'ㄱㅋ', 'ㄱㄲ', 'ㄷㅌ', 'ㄷㄸ', 'ㅂㅍ', 'ㅂㅃ', 'ㅅㅆ', 'ㅈㅊ', 'ㅈㅉ', 'ㄴㅇ', 'ㅁㄴ', 'ㅅㅈ'].forEach(function (p) {
+    NEAR[p] = NEAR[p[1] + p[0]] = 1;
+  });
+  function dist(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return 99;
+    var prev = [], i, j;
+    for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      var cur = [i], low = i;
+      for (j = 1; j <= b.length; j++) {
+        var sub = a[i - 1] === b[j - 1] ? 0 : NEAR[a[i - 1] + b[j - 1]] ? .5 : 1;
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + sub);
+        if (cur[j] < low) low = cur[j];
+      }
+      if (low > max) return 99;
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+
+  // ───────────────────────── 별칭 색인
+  var index = null, indexVer = -1;
+  function getIndex() {
+    var v = DATA.version ? DATA.version() : 0;
+    if (index && indexVer === v) return index;
+    var m = Object.create(null), first = Object.create(null), list = [];
+    DATA.all().forEach(function (e) { if (e.hidden) return; // 사용자 운동이 뒤에 오므로 같은 별칭이면 우선해요
+      [e.name].concat(e.aliases || []).forEach(function (a) { var k = key(a); if (k) m[k] = e.id; });
+    });
+    Object.keys(m).forEach(function (k) {
+      (first[k[0]] || (first[k[0]] = [])).push(k);
+      list.push({ k: k, j: jamo(k), id: m[k] });
+    });
+    for (var c in first) first[c].sort(function (a, b) { return b.length - a.length; });
+    index = { map: m, first: first, list: list }; indexVer = v;
+    return index;
+  }
+
+  // ───────────────────────── 숫자
+  var SD = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 륙: 6, 칠: 7, 팔: 8, 구: 9 }, SU = { 천: 1000, 백: 100, 십: 10 };
+  var NT = [['스물', 20], ['스무', 20], ['서른', 30], ['설흔', 30], ['마흔', 40], ['쉰', 50], ['예순', 60], ['일흔', 70], ['여든', 80], ['아흔', 90], ['열', 10]];
+  var NO = [['하나', 1], ['다섯', 5], ['다섣', 5], ['여섯', 6], ['여섣', 6], ['일곱', 7], ['여덟', 8], ['여덜', 8], ['여덥', 8], ['아홉', 9], ['둘', 2], ['셋', 3], ['넷', 4]];
+  var ND = [['한', 1], ['두', 2], ['세', 3], ['네', 4], ['석', 3], ['넉', 4]]; // 단위가 꼭 붙는 꼴
+
+  function skipSp(s, i) { while (i < s.length && s[i] === ' ') i++; return i; }
+
+  // 결과: {v, end, cuts:[{at, head, tail}], spaced, bare1, needUnit}
+  function sino(s, i) {
+    var total = 0, digit = null, lastUnit = 1e9, p = i, end = i, cuts = [], n = 0, sp = false, st = i;
+    while (p < s.length) {
+      var q = n ? skipSp(s, p) : p, c = s[q];
+      if (c in SU) {
+        var u = SU[c];
+        if (u >= lastUnit) break;
+        if (q > p) { // 띄어 쓴 '육 십'
+          if (digit !== null) sp = true; else { cuts.push({ at: p, head: total, tailAt: q }); sp = true; }
+        }
+        total += (digit === null ? 1 : digit) * u; digit = null; lastUnit = u; p = end = q + 1; n++;
+        continue;
+      }
+      if (c in SD) {
+        if (digit !== null || lastUnit === 1) break;
+        var nx = s[skipSp(s, q + 1)];
+        var isMul = nx in SU && SU[nx] < lastUnit && s[q + 1] === nx;
+        if (lastUnit <= 10 || !isMul) { // 일의 자리
+          if (n && lastUnit > 1e8) break;
+          if (q > p) { cuts.push({ at: p, head: total, tailAt: q }); sp = true; }
+          if (!n && nx in SU && s[q + 1] === ' ') { digit = SD[c]; p = q + 1; n++; continue; } // '육 십'
+          total += SD[c]; lastUnit = 1; p = end = q + 1; n++;
+          break;
+        }
+        if (q > p) { cuts.push({ at: p, head: total, tailAt: q }); sp = true; }
+        digit = SD[c]; p = q + 1; n++;
+        continue;
+      }
+      if (n && lastUnit === 100 && q === p && DIG.test(c)) { // '백20'
+        var m = /^\d{1,2}(?!\d)/.exec(s.slice(q));
+        if (m) { total += +m[0]; end = q + m[0].length; }
+        break;
+      }
+      break;
+    }
+    if (end === i) {
+      if (s[i] === '영' || s[i] === '공') return { v: 0, end: i + 1, cuts: [], one: true };
+      return null;
+    }
+    var r = { v: total, end: end, cuts: cuts, spaced: sp, one: end - st === 1 };
+    var d = /^\s*(?:점|쩜)\s*([영공일이삼사오육륙칠팔구]+|\d+)/.exec(s.slice(end));
+    if (d) {
+      var t = d[1].replace(/[^\d]/g, function (x) { return SD[x] || 0; });
+      r.v = parseFloat(total + '.' + t); r.end = end + d[0].length; r.cuts = []; r.one = false;
+    }
+    return r;
+  }
+  function starts(s, i, tab) { for (var k = 0; k < tab.length; k++) if (s.startsWith(tab[k][0], i)) return tab[k]; return null; }
+  function native(s, i) {
+    var t = starts(s, i, NT), p = i, v = 0, cuts = [], sp = false, need = false;
+    if (t) {
+      p += t[0].length; v = t[1];
+      var q = skipSp(s, p), o = starts(s, q, NO), d = o || starts(s, q, ND);
+      if (t[0] !== '스무' && d) {
+        if (!o && !unitAt(s, q + d[0].length, true)) d = null;
+        if (d) {
+          if (q > p) { cuts.push({ at: p, head: v, tailAt: q }); sp = true; }
+          v += d[1]; p = q + d[0].length; need = !o;
+        }
+      }
+      if (!d && t[0] === '스무') need = true;
+      return { v: v, end: p, cuts: cuts, spaced: sp, needUnit: need };
+    }
+    var a = starts(s, i, NO);
+    if (a) return { v: a[1], end: i + a[0].length, cuts: [] };
+    a = starts(s, i, ND);
+    if (a) return { v: a[1], end: i + a[0].length, cuts: [], needUnit: true };
+    return null;
+  }
+  function numAt(s, i) {
+    var m = /^\d+(?:\.\d+)?/.exec(s.slice(i));
+    if (m) {
+      var r = { v: parseFloat(m[0]), end: i + m[0].length, cuts: [], digit: true }, x;
+      if ((x = /^~(\d+(?:\.\d+)?)/.exec(s.slice(r.end)))) { r.v = parseFloat(x[1]); r.end += x[0].length; r.fuzzy = true; }
+      else if (m[0].indexOf('.') < 0 && (x = /^\s*(?:점|쩜)\s*(\d+|[영공일이삼사오육칠팔구])/.exec(s.slice(r.end)))) {
+        r.v = parseFloat(m[0] + '.' + (x[1] in SD ? SD[x[1]] : /\d/.test(x[1]) ? x[1] : 0)); r.end += x[0].length;
+      }
+      return r;
+    }
+    return HAN.test(s[i] || '') ? (native(s, i) || sino(s, i)) : null;
+  }
+
+  // ───────────────────────── 단위
+  var UNITS = [
+    ['x', /^(?:km\/h|킬로미터|키로미터|킬로메타|키로메타|km|미터|칼로리|kcal|cal|단계|단(?=\s|$|에|으로|짜리)|레벨|층|바퀴|보(?=\s|$)|퍼센트|%|프로|도(?=\s|$|로|에)|분할|개월|주차|일차|년|살|명|번째|장(?=\s|$)|가지|종목|박스|칸|m(?![a-z]))/],
+    ['kg', /^(?:킬로그[램람]|키로그[램람]|킬로\s그[램람]|키로\s그[램람]|kgs?|케이지|케이쥐|킬로|키로|길로|k(?![a-z]))/],
+    ['lb', /^(?:파운드|파운즈|파운트|lbs?|pounds?)/],
+    ['s', /^(?:세트|셋트|쎄트|쎄뜨|세뜨|새트|세드|셑|라운드|셋(?![가-힣])|쎗|sets?|set)/],
+    ['r', /^(?:걸음|회(?!원|식|사|전근)|번(?!째|호|갈)|개(?!월|인)|렙스?|랩스?(?![가-힣])|reps?|r(?![a-z])|게(?=\s|$))/],
+    ['h', /^시간/], ['m', /^(?:분|min(?:utes?)?)/], ['sec', /^(?:초(?!보)|sec(?:onds?)?)/]
+  ];
+  function unitAt(s, i, tight) {
+    var j = skipSp(s, i), t = s.slice(j);
+    for (var k = 0; k < UNITS.length; k++) {
+      var m = UNITS[k][1].exec(t);
+      if (m) return { u: UNITS[k][0], end: j + m[0].length, text: m[0] };
+    }
+    return null;
+  }
+  // 단위·숫자·운동 이름 뒤에 붙는 조사
+  var PART = /^(?:에다가|에다|으로다가|로다가|이랑|씩만|씩은|씩을|씩으로|씩|에서|까지|부터|정도|짜리|으로|이었고|였고|했습니다|했어요|했는데|했다|했고|했어|했음|하고|할게|할께|해서|하기|하는데|하다가|후에|찍고|들고|달고|로|에|을|를|은|는|만|도|이|가|랑|와|과|함|요)+(?![가-힣])/;
+
+  // ───────────────────────── 날짜
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function ymd(y, m, d) { return y + '-' + pad(m) + '-' + pad(d); }
+  function parts(s) { return s.split('-').map(Number); }
+  function shift(s, n) { var p = parts(s), d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)); return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()); }
+  function shiftM(s, n) {
+    var p = parts(s), m = p[0] * 12 + p[1] - 1 + n, y = Math.floor(m / 12), mo = m - y * 12;
+    return ymd(y, mo + 1, Math.min(p[2], new Date(Date.UTC(y, mo + 1, 0)).getUTCDate()));
+  }
+  function valid(y, m, d) { return m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+  function wday(s) { var p = parts(s); return new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay(); }
+  function localToday() { var d = new Date(); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
+
+  var N = '(\\d+|[일이삼사오육륙칠팔구십시유]+)';
+  function kn(t) { if (/^\d+$/.test(t)) return +t; t = t.replace(/^시$/, '십').replace(/^유$/, '육').replace(/시/g, '십').replace(/유/g, '육'); var r = sino(t, 0); return r && r.end === t.length ? r.v : NaN; }
+  var DTAIL = '(?:에는|에도|에|은|는|날|꺼|거|자)*(?![가-힣])';
+  var DATE = [
+    [new RegExp('^(?:오늘|금일)' + DTAIL), function () { return 0; }],
+    [new RegExp('^(?:그끄저께|그끄제)' + DTAIL), function () { return -3; }],
+    [new RegExp('^(?:엊그저께|엊그제|그저께|그제|그적께|그저깨|그져께)' + DTAIL), function () { return -2; }],
+    [new RegExp('^(?:어제|어저께|어젯밤)' + DTAIL), function () { return -1; }],
+    [new RegExp('^(하루|이틀|사흘|나흘|닷새|엿새|일주일|열흘|보름)\\s*전' + DTAIL), function (m) { return -{ 하루: 1, 이틀: 2, 사흘: 3, 나흘: 4, 닷새: 5, 엿새: 6, 일주일: 7, 열흘: 10, 보름: 15 }[m[1]]; }],
+    [new RegExp('^' + N + '\\s*일\\s*전' + DTAIL), function (m) { var n = kn(m[1]); return n >= 0 ? -n : null; }],
+    [new RegExp('^(\\d+|[일이삼사오육칠팔구십]+|한|두|세|네)\\s*주일?\\s*전' + DTAIL), function (m) { var n = { 한: 1, 두: 2, 세: 3, 네: 4 }[m[1]] || kn(m[1]); return n ? -7 * n : null; }],
+    [new RegExp('^(\\d+|한|두|세|네)\\s*(?:개월|달)\\s*전' + DTAIL), function (m, t) { return shiftM(t, -({ 한: 1, 두: 2, 세: 3, 네: 4 }[m[1]] || +m[1])); }],
+    [new RegExp('^(?:(지지난|저저번|지난|저번|이번)\\s*주\\s*|(지난|저번)\\s*)?([월화수목금토일])요일' + DTAIL), function (m, t) {
+      var w = '일월화수목금토'.indexOf(m[3]), mon = -((wday(t) + 6) % 7), off = mon + (w + 6) % 7; // 월요일 시작 주
+      if (m[2]) return off >= 0 ? off - 7 : off;
+      if (!m[1]) return off > 0 ? off - 7 : off;
+      if (m[1] === '이번') return off > 0 ? null : off;
+      return off - (/지지난|저저번/.test(m[1]) ? 14 : 7);
+    }],
+    [new RegExp('^(?:(\\d{4})\\s*년\\s*|(작년|올해)\\s*)?' + N + '\\s*월\\s*' + N + '\\s*일' + DTAIL), function (m, t) { return md(m[1] || m[2], kn(m[3]), kn(m[4]), t); }],
+    [/^(?:(\d{4})\s*[\/.]\s*)?(\d{1,2})\/(\d{1,2})(?![\d\/])(?:에|일)?(?=\s|$)/, function (m, t) { return md(m[1], +m[2], +m[3], t); }],
+    [/^(\d{4}) (\d{1,2}) (\d{1,2})(?=\s|$)/, function (m, t) { return +m[1] >= 2000 && +m[1] < 2100 ? md(m[1], +m[2], +m[3], t) : null; }],
+    [new RegExp('^' + N + '\\s*일(?:에는|에|날)(?![가-힣])'), function (m, t) { return dayOnly(kn(m[1]), t); }],
+    [/^(\d{1,2})\s*일(?![가-힣])/, function (m, t) { return dayOnly(+m[1], t); }]
+  ];
+  function md(y, m, d, t) {
+    var ty = parts(t)[0], i;
+    if (y === '작년') y = ty - 1; else if (y === '올해') y = ty;
+    if (y) return valid(+y, m, d) ? ymd(+y, m, d) : false;
+    for (i = 0; i < 9; i++) if (valid(ty - i, m, d) && ymd(ty - i, m, d) <= t) return ymd(ty - i, m, d);
+    return false;
+  }
+  function dayOnly(d, t) {
+    var p = parts(t);
+    for (var i = 0; i < 3; i++) {
+      var m = p[0] * 12 + p[1] - 1 - i, y = Math.floor(m / 12), mo = m - y * 12 + 1;
+      if (valid(y, mo, d) && ymd(y, mo, d) <= t) return ymd(y, mo, d);
+    }
+    return false;
+  }
+  function dateAt(s, i, today) {
+    var t = s.slice(i);
+    for (var k = 0; k < DATE.length; k++) {
+      var m = DATE[k][0].exec(t);
+      if (!m) continue;
+      var r = DATE[k][1](m, today);
+      if (r === null) continue;
+      return { end: i + m[0].length, date: typeof r === 'number' ? shift(today, r) : r, text: m[0].trim() };
+    }
+    return null;
+  }
+
+  // ───────────────────────── 취소
+  var CANCEL = '(?:취소|지워|지우|삭제|없던\\s*걸로|빼\\s*줘|빼줘)';
+  var CTAIL = '(?:하고|해\\s*줘요?|해\\s*주세요|해라|해요|해|시켜\\s*줘|줘요?|주세요|줄래|고|기|할게|할래|해\\s*줄래)?';
+  var UNDO1 = new RegExp('(?:방금|아까|마지막|직전|이전|바로\\s*전|금방)(?:에|에\\s*한|\\s*전|\\s*말한|\\s*한)?\\s*(?:거|것|꺼|건|걸|기록|세트|셋트|운동|말|입력)?(?:은|는|를|을)?\\s*(?:다시|좀|그냥)?\\s*' + CANCEL + '\\s*' + CTAIL);
+  var UNDO2 = new RegExp('^\\s*(?:아니|아|야|어|음|잠깐|잠깐만|그거|이거|저거|그건|이건|그것|한\\s*세트|잘못\\s*(?:말했어|했어|들었어|입력했어))*\\s*(?:다시|좀)?\\s*(?:' + CANCEL + '\\s*' + CTAIL + '|실행\\s*취소' + CTAIL + '|되돌려\\s*(?:줘|주세요)?|되돌리기|undo)\\s*$', 'i');
+
+  // '마지막 세트 지워줘', '한 세트 취소', '방금 두 세트 빼줘' — 묶음이 아니라 세트만 지워요
+  var WHEN = '(?:방금|아까|마지막|직전|이전|바로\\s*전|금방)', UCNT = '(?:(한|하나|두|세|네|다섯|여섯|일곱|여덟|아홉|열|\\d{1,2})\\s*)?';
+  var USET = '(?:세트|셋트)(?:만)?(?:은|는|를|을)?\\s*(?:다시|좀|그냥)?\\s*' + CANCEL + '\\s*' + CTAIL;
+  var UNDOS1 = new RegExp(WHEN + '(?:에)?(?:\\s*(?:한|했던|적은|말한))?\\s*' + UCNT + USET);
+  var UNDOS2 = new RegExp('^\\s*(?:(?:아니|아|야|어|음|잠깐만?|그거|이거|그|이|저)\\s*)*' + UCNT + USET + '\\s*$');
+  var UN = { 한: 1, 하나: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10 };
+
+  // ───────────────────────── 말
+  var FILL = {};
+  ('음 어 아 야 자 네 예 응 엄 흠 그 저 뭐 막 좀 딱 또 더 다 총 전부 모두 합쳐서 그리고 그리구 그다음 그다음에 그담에 그담 다음 다음에 다음은 다음엔 담에 이어서 이제 그럼 그래서 근데 그런데 그냥 이번엔 이번에는 이번에 ' +
+    '했어 했어요 했다 했고 했음 했습니다 했는데 했지 했네 했거든 했거든요 하고 하고서 한 하고나서 함 해 해서 해줘 하나 들고 들었어 들었고 들었다 들어서 쳤어 쳤고 쳤다 뛰었어 뛰었고 뛰었다 뛰고 뛴 탔어 탔고 타고 탔다 걸었어 걸었고 버텼어 버텼고 버티기 버티고 달고 매달고 달아서 차고 추가 추가로 추가해서 추가해줘 ' +
+    '기록 기록해 기록해줘 기록해줘요 저장 저장해 저장해줘 입력 입력해줘 적어줘 적어 써줘 넣어줘 부탁해 끝 끝났어 끝냈어 완료 마무리 마무리로 이렇게 이런식으로 먼저 처음 처음에 처음엔 처음에는 시작 시작해서 시작은 마지막 마지막에 마지막으로 마지막은 마지막엔 마지막에는 ' +
+    '세트 세트는 세트당 세트에 세트마다 세트로 셋트 매세트 각 각각 각각은 매 씩 정도 약 대략 한번에 무게 무게는 무게로 무게를 중량 중량은 횟수 횟수는 반복 반복수 세트수 세트수는 같은 똑같은 진행 진행했어 진행했습니다 성공 성공했어 번갈아서 같은 같은무게로 같은무게 똑같이 올려서 올리고 올렸어 내려서 내리고 낮춰서 증량 증량해서 감량해서 바꿔서 ' +
+    '한쪽 한쪽에 양쪽 양쪽에 양쪽다 한손 한손에 양손 양손에 한팔 한팔에 손에 팔에 쪽 쪽에 짜리 짜리로 덤벨로 바벨로 머신으로 기구로 워밍업 워밍업으로 웜업 웜업으로 본세트 본세트는 탑세트 탑세트는 탑셋 백오프 백오프세트 드롭세트 드랍세트 드롭셋 휴식 쉬고 쉬었다가 ' +
+    '운동 운동했어 운동은 루틴 루틴은 헬스 헬스장 오늘의 나 나는 내가 진짜 완전 겨우 간신히 가볍게 무겁게 천천히 빨리 힘들게 회 개 번 킬로 키로 kg reps sets 으로 로 에 는 은 을 를 도 이 가 랑 이랑 와 과 요 x and 곱하기 도합 연속 쭉 계속 이거 그거 저거 저기 이 오케이 오키 좋아 인가 이었나 였나 였어 이었어 이야 이고 까지 이상 밴드 보조 어시스트 어시 도움 도움받아서')
+    .split(' ').forEach(function (w) { FILL[w] = 1; });
+  // 운동 앞의 기구·자세 말. 뜻이 달라질 수 있는 기구는 확인을 받아요
+  var MOD_SAFE = /^(?:와이드|와이드그립|시티드|스탠딩|플랫|스트릭트|고중량|저중량|중량|바벨|올림픽|정지|퍼즈|포즈|템포|풀|딥|머신)$/;
+  var MOD_ASK = /^(?:덤벨|케이블|스미스|스미스머신|해머|클로즈|클로즈그립|내로우|언더그립|리버스|원암|원레그|싱글레그|싱글암|한팔|한손|한다리|케틀벨|밴드|랜드마인|트랩바|이지바|로프|하프|데피싯|인클라인|디클라인)$/;
+  var BODY = /^(?:가슴|등|어깨|팔|하체|상체|복근|코어|엉덩이|다리|이두|삼두|전완|승모|광배|전신)(?:운동|은|는|이랑|하고|날)*$/;
+  var COMMENT = /(?:게|고|는데|지만|다|면서|아서|어서|해서|네요?|어요|아요|에요|했어|었어|았어|겠어|처럼|까지|부터|느낌|입니다|거든|거야|더라|듯|때문에|라서|니까|동안|바람에|너무|많이|조금|약간|아주|정말|벌써|드디어|역시|아마|기분|최고|컨디션|갔어|왔어|았고|었고|때|만에|내일|모레|아침|점심|저녁|새벽|오전|오후|밤|집에서|헬스장에서)$/;
+
+  // ───────────────────────── 토큰
+  function wordEnd(s, i) { var j = i; while (j < s.length && s[j] !== ' ') j++; return j; }
+
+  function aliasAt(s, i, idx) { // s: 정규화된 글, 별칭은 띄어쓰기를 무시하고 가장 긴 것
+    var c = idx.first[s[i]], out = [];
+    if (!c) return null;
+    for (var k = 0; k < c.length; k++) {
+      var a = c[k], p = i, q = 0, ok = true;
+      while (q < a.length) {
+        if (q) while (s[p] === ' ' || s[p] === '-') p++;
+        if (s[p] !== a[q]) { ok = false; break; }
+        p++; q++;
+      }
+      if (ok) out.push({ key: a, id: idx.map[a], end: p });
+    }
+    return out.length ? out : null;
+  }
+  var EXTRA = /^(?:머신|기구|운동|세트)/;
+  // 별칭 뒤가 단어 경계인지. 조사·숫자·다른 운동이 이어지면 통과
+  function boundary(s, e, idx, latin) {
+    if (e >= s.length || s[e] === ' ' || DIG.test(s[e])) return e;
+    if (latin && /[a-z]/.test(s[e])) return -1;
+    if (!HAN.test(s[e])) return /[a-z]/.test(s[e]) && !latin ? e : e;
+    var x = EXTRA.exec(s.slice(e)); if (x) { var b = boundary(s, e + x[0].length, idx); if (b >= 0) return b; }
+    var m = PART.exec(s.slice(e)); if (m) return e + m[0].length;
+    var n = numAt(s, e);
+    if (n && (unitAt(s, n.end) || (!n.one && !n.needUnit && (n.end >= s.length || s[n.end] === ' ' || numAt(s, n.end) || PART.test(s.slice(n.end)))))) return e;
+    var a = aliasAt(s, e, idx);
+    if (a) for (var k = 0; k < a.length; k++) if (boundary(s, a[k].end, idx) >= 0) return e;
+    m = /^(?:에다가?|에|로|으로|은|는)(?=[가-힣])/.exec(s.slice(e)); // '벤치에육십키로'
+    if (m && (n = numAt(s, e + m[0].length)) && unitAt(s, n.end)) return e + m[0].length;
+    return -1;
+  }
+
+  function fuzzyAt(s, i, idx, minEnd) { // i에서 시작하는 1~5단어를 별칭과 비교
+    var e = i, best = null;
+    for (var w = 0; w < 5; w++) {
+      if (w) e = skipSp(s, e);
+      if (e >= s.length || DIG.test(s[e])) break;
+      if (w) { // 숫자나 다른 확실한 낱말을 넘어가지 않아요
+        var n = numAt(s, e), we = wordEnd(s, e), word = s.slice(e, we);
+        if (n && !n.needUnit && (n.end >= we || unitAt(s, n.end) || PART.test(s.slice(n.end)))) break;
+        if (n && n.needUnit && unitAt(s, n.end)) break;
+        if (FILL[word] && !/^(?:머신|밴드|어시스트)$/.test(word)) break;
+      }
+      var st = e;
+      while (e < s.length && s[e] !== ' ' && !DIG.test(s[e])) e++;
+      if (e === st) break;
+      var raw = s.slice(i, e), forms = [[raw, e]], pm;
+      for (var c = 1; c <= 4 && c < e - st; c++) if ((pm = PART.exec(s.slice(e - c, e))) && pm[0].length === c) forms.push([s.slice(i, e - c), e]);
+      if (e <= minEnd) continue;
+      forms.forEach(function (f) {
+        var j = jamo(key(f[0])), L = j.length;
+        if (L < 5) return;
+        var max = L < 6 ? .5 : L < 10 ? 1 : L < 16 ? 2 : 3;
+        for (var k = 0; k < idx.list.length; k++) {
+          var a = idx.list[k];
+          if (a.j.length < 5) continue;
+          var d = dist(j, a.j, max);
+          if (d > max) continue;
+          var score = d - L * .25;
+          if (!best || score < best.score) best = { id: a.id, end: f[1], score: score, d: d };
+        }
+      });
+    }
+    return best;
+  }
+
+  function tokenize(s, raw, today, idx) {
+    var T = [], i = 0, L = s.length;
+    function prev() { return T[T.length - 1]; }
+    function push(t, a, b) { t.text = raw.slice(a, b).trim(); T.push(t); }
+    function qty(n, st) { // 숫자 n 뒤의 단위·조사까지 읽어 토큰을 넣어요. 실패하면 -1
+      var u = unitAt(s, n.end), e, p;
+      // '팔십 오 회' → 80, 5회 / '열 다섯 세트' → 10, 5세트
+      if (u && n.cuts.length) {
+        var cut = n.cuts[n.cuts.length - 1], pv = prev(), afterEx = pv && pv.t === 'ex' && (DATA.byId(pv.id) || {}).type === 'weight';
+        if ((u.u === 'r' && (n.v > 30 || (afterEx && cut.head >= 20))) || (u.u === 's' && n.v > 10)) {
+          var head = cut.head;
+          if (head > 0) push({ t: 'q', v: head, u: null }, st, cut.at);
+          var tail = numAt(s, cut.tailAt);
+          return qty(tail, cut.tailAt);
+        }
+      }
+      if (u && u.text === '셋' && s[n.end] === ' ' && !n.needUnit) { // '칠십 여덟 셋' = 70, 8, 3
+        var p1 = prev(), p2 = T[T.length - 2];
+        if (!(p1 && p1.t === 'q' && (p1.u === 'r' || (p1.u === null && p2 && p2.t === 'q')))) u = null;
+      }
+      if (n.needUnit && !u) return -1;
+      if (n.needUnit && u && u.u === 'x' && !/^(?:번째|시간|바퀴|층|개월|종목|가지|박스|칸)/.test(u.text)) return -1;
+      if (!u) {
+        e = n.end;
+        var rest = s.slice(e), pm = PART.exec(rest), nx = e < L ? s[e] : ' ';
+        if (!n.digit && nx !== ' ' && !DIG.test(nx) && !pm) {
+          var gl = /^(?:에|으로|로|에다가?)(?=[가-힣])/.exec(rest), n2 = numAt(s, e + (gl ? gl[0].length : 0));
+          if (!(n2 && (unitAt(s, n2.end) || gl)) || (n.one && !n2)) return -1;
+          if (gl) pm = gl;
+        }
+        if (n.digit && !pm && HAN.test(nx)) { pm = /^(?:에|으로|로|에다가?)(?=[가-힣])/.exec(rest); if (pm && !numAt(s, e + pm[0].length)) pm = null; }
+        if (!n.digit && (n.one || /^하나/.test(s.slice(st))) ) { // '이', '오' 같은 한 글자는 문맥이 맞을 때만
+          var pr = prev(), a2 = skipSp(s, e + (pm ? pm[0].length : 0));
+          var okPrev = pr && (pr.t === 'q' || pr.t === 'ex') && !/^(?:[이가])$/.test(pm ? pm[0] : '');
+          var okNext = a2 >= L || numAt(s, a2) || (aliasAt(s, a2, idx)) || FILL[s.slice(a2, wordEnd(s, a2))];
+          if (s[st] === '백' || s[st] === '십' || s[st] === '천') okPrev = okPrev || !T.length || pr.t !== 'word';
+          if (!okPrev || !okNext) return -1;
+        }
+        p = pm ? pm[0] : '';
+        push({ t: 'q', v: n.v, u: null, part: p, one: n.spaced, fz: n.fuzzy }, st, e + p.length);
+        return e + p.length;
+      }
+      e = u.end;
+      var half = u.u === 'kg' ? /^\s*반(?=\s|$|에|으로|\d)/.exec(s.slice(e)) : /^\s*반(?=\s|$|동안|\d|씩)/.exec(s.slice(e));
+      if (half && /^(?:kg|h|m|lb)$/.test(u.u)) { n.v += .5; e += half[0].length; }
+      if (u.u === 'x' && u.text === '번째') { e += (/^\s*(?:세트|셋트)?(?:에는|에|는|은)?/.exec(s.slice(e)) || [''])[0].length; push({ t: 'fill', ord: 1 }, st, e); return e; }
+      if (u.u === 's') { var o = /^\s*째(?:에는|에|는|은)?/.exec(s.slice(e)); if (o) { e += o[0].length; push({ t: 'fill', ord: 1 }, st, e); return e; } }
+      var pt = PART.exec(s.slice(e)) || /^(?:에다가|에다|으로|로|에|씩)/.exec(s.slice(e));
+      p = pt ? pt[0] : '';
+      if (pt && !/(?![가-힣])$/.test('') && HAN.test(s[e + p.length] || '') && aliasAt(s, e, idx) && !numAt(s, e + p.length)) p = ''; // '10회이두컬', '60kg로우머신'
+      push({ t: 'q', v: n.v, u: u.u, ut: u.text, part: p, sp: n.spaced, fz: n.fuzzy }, st, e + p.length);
+      return e + p.length;
+    }
+
+    while (i < L) {
+      if (s[i] === ' ') { i++; continue; }
+      var rest = s.slice(i), m, e;
+      // 쉬는 시간은 기록이 아니에요
+      if ((m = /^(?:(?:\d+|[일이삼사오육칠팔구십]+|한|두|세)\s*(?:분|초)\s*(?:반\s*|삼십\s*초\s*|30\s*초\s*)?(?:정도\s*|씩\s*)?(?:휴식|쉬고|쉬었|쉬면서|쉼|쉰)[가-힣]*|(?:휴식|쉬는\s*시간)(?:은|는)?\s*(?:\d+|[일이삼사오육칠팔구십]+|한|두|세)\s*(?:분|초)(?:\s*(?:\d+|[일이삼사오육칠팔구십]+)\s*초)?[가-힣]*)/.exec(rest))) { push({ t: 'skip' }, i, i + m[0].length); i += m[0].length; continue; }
+      if ((m = /^(?:rpe|알피이|알피E|rir|속도|경사도?|스피드|레벨|강도|심박수?)(?:는|은)?\s*(?:\d+(?:\.\d+)?|[일이삼사오육칠팔구십]+(?![가-힣]))(?:\s*(?:에서|으로|에|로|도|단계|정도))?(?![가-힣])/.exec(rest))) { push({ t: 'skip' }, i, i + m[0].length); i += m[0].length; continue; }
+      if ((m = /^(?:1\s*rm|원\s*알엠|일\s*알엠)(?:은|는|으로)?/.exec(rest))) { push({ t: 'q', v: 1, u: 'r' }, i, i + m[0].length); i += m[0].length; continue; }
+      if ((m = /^빈\s*(?:바벨|바|봉)(?:으로|로|에)?(?=\s|\d|$)/.exec(rest))) { push({ t: 'q', v: 20, u: 'kg', empty: 1 }, i, i + m[0].length); i += m[0].length; continue; }
+      if ((m = /^(?:첫|마지막|다음|매|본|각|드[롭랍]|탑|웜업|워밍업|백오프|메인)\s*(?:번째\s*)?(?:세트|셋트)(?:에는|에|는|은|만|마다|로)?(?=\s|\d|$)/.exec(rest))) { push({ t: 'fill', ord: 1 }, i, i + m[0].length); i += m[0].length; continue; }
+      if ((m = /^첫\s*번째(?:는|에)?/.exec(rest))) { push({ t: 'fill', ord: 1 }, i, i + m[0].length); i += m[0].length; continue; }
+      if ((m = /^(?:무게|중량|웨이트)(?:는|은|를|을)?\s*(?=\d)/.exec(rest))) { push({ t: 'hint', r: 'k' }, i, i + m[0].length); i += m[0].length; continue; }
+      if ((m = /^(?:횟수|반복|반복수)(?:는|은|를|을)?\s*(?=\d)/.exec(rest))) { push({ t: 'hint', r: 'r' }, i, i + m[0].length); i += m[0].length; continue; }
+      if ((m = /^(?:세트\s?수)(?:는|은|를|을)?\s*(?=\d)/.exec(rest))) { push({ t: 'hint', r: 's' }, i, i + m[0].length); i += m[0].length; continue; }
+      if ((m = /^(?:총|도합|합쳐서|전부|모두)\s*(?=\d|[가-힣]+\s*(?:세트|셋트))/.exec(rest))) { push({ t: 'fill', total: 1 }, i, i + m[0].length); i += m[0].length; continue; }
+      if ((m = /^(?:아니다|아니아니|아니고|아니라|아니|정정)(?=\s|\d|$)/.exec(rest))) { push({ t: 'not' }, i, i + m[0].length); i += m[0].length; continue; }
+
+      var al = aliasAt(s, i, idx), ex = null;
+      var d = dateAt(s, i, today);
+      if (!d && !T.some(function (x) { return x.t === 'ex' || x.t === 'q'; }) && (m = /^([이삼]?십[일이삼사오육칠팔구]?)일(?=\s|$)/.exec(rest)) && !unitAt(s, i + m[0].length)) { // '이십오일 스쿼트'
+        var dn = dayOnly(kn(m[1]), today); if (dn) d = { end: i + m[0].length, date: dn };
+      }
+      if (d && /^\d+\//.test(d.text || '') && T.length && prev().t === 'q') d = null; // '12/10' = 횟수
+      if (d && !(al && al[0].end > d.end)) { push({ t: 'date', date: d.date }, i, d.end); i = d.end; continue; }
+
+      if (al) for (var k = 0; k < al.length && !ex; k++) {
+        var b = boundary(s, al[k].end, idx, /[a-z]$/.test(al[k].key));
+        if (b >= 0) ex = { id: al[k].id, end: b, nameEnd: al[k].end };
+      }
+      var num = numAt(s, i);
+      if (ex && num && ex.nameEnd - i <= 1) ex = null;
+      if (!ex && num) {
+        e = qty(num, i);
+        if (e >= 0) { i = e; continue; }
+      }
+      var we = wordEnd(s, i), word = s.slice(i, we), fz = null;
+      var isFill = FILL[word] || COMMENT.test(word) && !al || BODY.test(word);
+      if (!DIG.test(s[i]) && (ex || !isFill || MOD_ASK.test(word))) {
+        fz = fuzzyAt(s, i, idx, ex ? ex.end : 0);
+        if (ex && fz) { // 확실한 별칭보다 더 길게 맞아야 하고, 이어진 낱말이 다른 운동이면 안 돼요
+          var after = skipSp(s, ex.end), a3 = aliasAt(s, after, idx), other = a3 && a3.some(function (x) { return boundary(s, x.end, idx) >= 0; });
+          if (fz.id === ex.id || fz.end - ex.end < 2 || (other && fz.d > .5) || FILL[s.slice(after, wordEnd(s, after))]) fz = null;
+        }
+        if (fz && !ex) { // 뒤쪽에 확실한 별칭이 있으면 그 앞말은 수식어예요
+          var nw = skipSp(s, we), a4 = nw < fz.end ? aliasAt(s, nw, idx) : null;
+          if (a4 && fz.d > 1 && a4.some(function (x) { return boundary(s, x.end, idx) >= 0 && x.end >= fz.end - 1; })) fz = null;
+        }
+      }
+      if (fz) { push({ t: 'ex', id: fz.id, unsure: true }, i, fz.end); i = fz.end; continue; }
+      if (ex) { push({ t: 'ex', id: ex.id }, i, ex.nameEnd); i = ex.end; continue; }
+      if (al && al[0].key.length >= 3) { // '레그프레스신형머신' — 앞부분은 확실해요
+        push({ t: 'ex', id: al[0].id, unsure: true }, i, we); i = we; continue;
+      }
+      // 모르는 말: 숫자가 나오기 전까지
+      e = i + 1;
+      while (e < L && s[e] !== ' ' && !DIG.test(s[e])) {
+        e++;
+      }
+      word = s.slice(i, e);
+      if (/^째/.test(word)) { i = e; continue; }
+      if (word.length > 2 && !FILL[word]) { // '몬스터로우육십키로' 처럼 뒤에 붙은 한글 숫자+단위 떼기
+        for (k = i + 2; k < e; k++) { var g = numAt(s, k), gu = g && unitAt(s, g.end); if (g && gu && gu.end <= e + 3 && /^(?:kg|lb|s)$/.test(gu.u)) { e = k; word = s.slice(i, e); break; } }
+      }
+      if (FILL[word] || !/[가-힣a-z0-9]/.test(word)) push({ t: 'fill', w: word }, i, e);
+      else push({ t: 'word', w: word, comment: COMMENT.test(word), body: BODY.test(word) }, i, e);
+      i = e;
+    }
+    return T;
+  }
+
+  // ───────────────────────── 단위 없는 숫자의 역할 정하기 (비용 최소 경로)
+  // 역할: k 무게, r 횟수, s 세트, t 시간(초)
+  function assign(Q, type, cardio) {
+    var isT = type === 'time', body = type === 'bodyweight';
+    var each = Q.some(function (q) { return q.role === 'r' && /씩/.test(q.part || ''); });
+    var states = [{ c: 0, last: null, k: null, path: [], rr: 0, ks: false }];
+    Q.forEach(function (q) {
+      var cand = q.role ? [q.role] : isT ? ['t', 's', 'k'] : ['k', 'r', 's'], next = [];
+      if (!q.role) {
+        if (q.hint) cand = [q.hint];
+        else if (/씩/.test(q.part || '')) cand = [isT ? 't' : 'r'];
+        else if (/^(?:에다?가?|으?로)/.test(q.part || '') && !cardio) cand = isT ? ['k', 't'] : ['k'];
+      }
+      states.forEach(function (st) {
+        cand.forEach(function (r) {
+          var c = st.c, v = q.v, free = !q.role, p = st.last, W = r === 't' ? 'r' : r;
+          if (free) {
+            if (r === 'k') { if (v < 5 || (body && v <= 5)) c += 1; if (st.k && (v > st.k * 2.2 || v < st.k / 2.2)) c += 1.5; if (isT) c += cardio ? 9 : 2; }
+            if (r === 'r') { if (v % 1 || v < 1) return; c += body ? (v > 100 ? 4 : v > 60 ? .5 : 0) : v > 60 ? 4 : v > 30 ? 2 : v > 20 ? .6 : 0; if (st.k && v >= st.k && !body) c += .5; }
+            if (r === 's') { if (v % 1 || v < 1 || v > 10) return; c += v > 6 ? 1 : 0; if (st.rr > 1) c += 1; }
+          }
+          if (p === null) c += W === 'k' ? (body ? 1.8 : 0) : W === 'r' ? (body || isT ? 0 : 1) : 1.5;
+          else if (p === 'k') c += W === 'k' ? (each && v > st.k ? .5 : 2) : W === 's' ? 1 : 0;
+          else if (p === 'r') c += W === 's' ? .2 : W === 'r' ? .8 : body && (free || !st.ks) ? (free ? 2 : 1.2) : .3;
+          else c += W === 'k' ? (free && body ? 1.2 : .1) : W === 'r' ? (free ? 1.6 : .8) : 3;
+          next.push({ c: c, last: W, k: r === 'k' ? v : st.k, path: st.path.concat(r), rr: W === 'r' ? st.rr + 1 : 0, ks: st.ks || W === 'k' });
+        });
+      });
+      next.sort(function (a, b) { return a.c - b.c; });
+      states = next.length ? next.slice(0, 60) : states.map(function (st) { return { c: st.c + 5, last: 'r', k: st.k, path: st.path.concat(isT ? 't' : 'r'), rr: 1, ks: st.ks }; });
+    });
+    states.forEach(function (st) { if (st.last === 'k' && Q.length > 1) st.c += /^rs?k$/.test(st.path.join('')) ? .2 : 1.2; });
+    states.sort(function (a, b) { return a.c - b.c; });
+    return states[0].path;
+  }
+
+  function round5(v) { return Math.round(v * 2) / 2; }
+  function round2(v) { return Math.round(v * 100) / 100; }
+
+  function build(seg) {
+    var e = seg.id ? DATA.byId(seg.id) : null, type = e ? e.type : 'weight', cardio = !!e && e.group === '유산소', isT = type === 'time';
+    var un = !!seg.unsure || !e, left = [], Q = [], i, q;
+    // 1) 단위 → 역할
+    var src = seg.q.slice(), hasRep = src.some(function (x) { return x.u === 'r'; });
+    var hasTime = src.some(function (x) { return x.u === 'h' || x.u === 'm' || x.u === 'sec'; });
+    for (i = 0; i < src.length; i++) {
+      q = src[i];
+      if (q.fz) un = true;
+      if (q.u === 'x') { left.push(q.text); continue; }
+      if (q.u === 'kg' || q.u === 'lb') {
+        if (cardio) { left.push(q.text); continue; } // 러닝 5킬로 = 거리
+        Q.push({ role: 'k', v: q.u === 'lb' ? round5(q.v * .45359237) : round2(q.v), part: q.part, empty: q.empty }); continue;
+      }
+      if (q.u === 'h' || q.u === 'm' || q.u === 'sec') {
+        var sec = q.v * (q.u === 'h' ? 3600 : q.u === 'm' ? 60 : 1), txt = q.text, rank = { h: 3, m: 2, sec: 1 }, r0 = rank[q.u], part = q.part;
+        while (src[i + 1] && rank[src[i + 1].u] < r0 && !/씩/.test(src[i].part || '')) { q = src[++i]; r0 = rank[q.u]; sec += q.v * (q.u === 'm' ? 60 : 1); txt += ' ' + q.text; part = q.part; }
+        if (!isT && hasRep) { left.push(txt); continue; } // '1분에 40개'의 1분
+        if (!isT && e) un = true;
+        Q.push({ role: 't', v: Math.round(sec), part: part }); continue;
+      }
+      if (q.u === 's') { Q.push({ role: 's', v: q.v, part: q.part, total: q.total, ut: 1 }); continue; }
+      if (q.u === 'r') {
+        var pr = Q[Q.length - 1], asSet = false;
+        if (isT && hasTime && q.v <= 20 && !(e && e.id === 'jump_rope')) asSet = true;                // 30초 3번
+        else if (pr && pr.role === 'r' && q.ut === '번' && q.v <= 10 && (/씩/.test(pr.part || '') || pr.ut !== '번')) { asSet = true; if (!/씩/.test(pr.part || '')) un = true; } // 10개씩 세 번
+        Q.push({ role: asSet ? 's' : 'r', v: q.v, part: q.part, ut: q.ut }); continue;
+      }
+      if (cardio && !hasTime && !hasRep) { // 러닝 30 → 30분으로 짐작
+        un = true;
+        if (Q.length && Q[Q.length - 1].role === 't') Q.push({ role: null, v: q.v, part: q.part }); else Q.push({ role: 't', v: q.v * 60, part: q.part });
+        continue;
+      }
+      if (cardio && !hasRep && Q.length === 0) { left.push(q.text); continue; } // 러닝 8에 30분 (속도)
+      if (q.v === 0 && !q.hint) { left.push(q.text); continue; }
+      if (q.one) un = true;
+      Q.push({ role: null, v: q.v, part: q.part, hint: q.hint });
+    }
+    if (seg.bodyw && !Q.some(function (x) { return x.role === 'k'; })) Q.unshift({ role: 'k', v: 0 });
+    // 빈바 다음에 진짜 무게를 말하면 무게가 우선
+    for (i = 0; i + 1 < Q.length; i++) if (Q[i].empty && Q[i + 1].role === 'k') Q.splice(i--, 1);
+    // '1세트 60에 10개 2세트 70에 8개' → 차례 번호
+    var ss = Q.filter(function (x) { return x.role === 's' && x.ut; });
+    if (ss.length >= 2 && Q[0] === ss[0] && ss.every(function (x, n) { return x.v === n + 1; })) Q = Q.filter(function (x) { return ss.indexOf(x) < 0; });
+
+    var hadBare = Q.filter(function (x) { return !x.role; }).length, bareTime = isT && !cardio && Q.some(function (x) { return !x.role; }) && !hasTime;
+    if (bareTime) un = true;
+    var roles = Q.length ? assign(Q, type, cardio) : [];
+    Q.forEach(function (x, n) { x.r = roles[n] || x.role; if (type === 'bodyweight' && !x.role && x.r === 'k' && !/에|로/.test(x.part || '')) un = true; });
+
+    // 2) 순서대로 세트 만들기
+    var sets = [], cur = null, ks = [], group = [], count = null, singles = 0, sealed = true;
+    var main = Q.filter(function (x) { return x.r !== 's'; });
+    var reversed = main.length > 1 && main[0].r !== 'k' && main[main.length - 1].r === 'k';
+    var ksUsed = true, kNow = null;
+    function add(k, x) {
+      var o = { kg: k, reps: x && x.r === 'r' ? x.v : null, sec: x && x.r === 't' ? x.v : null };
+      if (k === null) { o.kg = 0; o.nokg = true; }
+      sets.push(o); return o;
+    }
+    function flushKs() { if (!ksUsed) { ks.forEach(function (k) { for (var n = 0; n < Math.min(count || 1, 30); n++) add(k, null); }); count = null; } ksUsed = true; }
+    for (i = 0; i < Q.length; i++) {
+      q = Q[i];
+      if (q.r === 'k') {
+        if (reversed) { group.forEach(function (o) { o.kg = q.v; delete o.nokg; }); group._k = true; kNow = q.v; continue; }
+        if (!ksUsed && Q[i - 1] && Q[i - 1].r === 'k') { ks.push(q.v); un = un || ks.length > 1; }
+        else { flushKs(); ks = [q.v]; }
+        kNow = q.v; ksUsed = false; singles = 0; continue;
+      }
+      if (q.r === 'r' || q.r === 't') {
+        if (reversed && group._k) group = [];
+        var use = !ksUsed && ks.length > 1 ? ks : [reversed ? null : kNow];
+        var run = 0; // 'N세트 10개 8개 6개'
+        if (count) { var j = i; while (Q[j] && (Q[j].r === 'r' || Q[j].r === 't')) { run++; j++; } }
+        var rep = 1;
+        if (count) {
+          if (run > 1) { if (run !== count) un = true; count = null; } else rep = count;
+        }
+        if (rep > 30) { un = true; rep = 30; }
+        cur = [];
+        use.forEach(function (k) { for (var n = 0; n < rep; n++) { var o = add(k, q); cur.push(o); group.push(o); } });
+        singles = rep === 1 && use.length === 1 ? singles + 1 : 0;
+        sealed = rep > 1; count = null; ksUsed = true; continue;
+      }
+      // 세트 수
+      var n1 = Math.round(q.v), allSingle = sets.length > 1 && sets.length === n1 && !sets._mul;
+      var sameKg = sets.every(function (o) { return o.kg === sets[0].kg; });
+      if (!(n1 >= 1)) { un = true; continue; }
+      if (cur && !sealed && ksUsed) {
+        if (allSingle && (q.total || i === Q.length - 1)) { if (!q.total) un = true; if (q.total || sameKg) { sealed = true; continue; } } // 이미 말한 세트의 합계
+        if (q.total && sets.length > 1) { un = true; sealed = true; continue; }
+        if (singles > 1 && Q[i].ut) un = true;
+        var times = n1; if (times > 30) { un = true; times = 30; }
+        cur.forEach(function (o) { for (var n = 1; n < times; n++) { var c = { kg: o.kg, reps: o.reps, sec: o.sec }; if (o.nokg) c.nokg = true; sets.splice(sets.indexOf(o) + 1, 0, c); group.push(c); } });
+        if (times > 1) sets._mul = true;
+        sealed = true; singles = 0;
+      } else if (cur && sealed && ksUsed && q.total) { if (sets.length !== n1) un = true; }
+      else count = n1;
+    }
+    flushKs();
+    if (count) { // 횟수 없이 세트만 말함
+      un = true;
+      for (i = 0; i < Math.min(count, 30); i++) add(kNow, null);
+    }
+    if (!sets.length) { un = true; if (kNow !== null) add(kNow, null); else add(0, null); }
+
+    // 3) 검사
+    if (hadBare >= 4 && roles.join('').indexOf('rr') >= 0) un = true;
+    var out = sets.map(function (o) {
+      var r = o.reps, t = o.sec, k = o.kg;
+      if (o.nokg && type === 'weight') un = true;
+      if (r !== null && (r % 1 || r < 1)) { un = true; r = r >= 1 ? Math.floor(r) : null; }
+      if (isT ? t === null : r === null && t === null) un = true;
+      if (r > 100 || k > 500 || (r > 50 && k > 0) || t > 14400 || t === 0) un = true;
+      if (k > 0 && k < 1) un = true;
+      if (e && e.assist && k > 0) k = -k;
+      return { kg: k, reps: r, sec: t };
+    });
+    if (out.length > 20) un = true;
+    return { sets: out, unsure: un, left: left };
+  }
+
+  // ───────────────────────── 본체
+  function stripName(w) { return w.length > 2 ? w.replace(/(?:으로|에서|은|는|을|를|에)$/, '') : w; }
+
+  function parse(text, ctx) {
+    ctx = ctx || {};
+    var today = ctx.today || localToday(), idx = getIndex(), command = null;
+    var raw = clean(text), s;
+    var us = UNDOS1.exec(raw) || UNDOS2.exec(raw), count = null, um;
+    if (us) { command = 'undoSet'; count = us[1] ? UN[us[1]] || Math.max(1, +us[1]) : 1; raw = raw.slice(0, us.index) + ' ' + raw.slice(us.index + us[0].length); if (!raw.trim()) return { items: [], leftovers: '', command: command, count: count }; }
+    else if (UNDO2.test(raw)) return { items: [], leftovers: '', command: 'undo' };
+    else if ((um = UNDO1.exec(raw))) { command = 'undo'; raw = raw.slice(0, um.index) + ' ' + raw.slice(um.index + um[0].length); }
+    s = canon(lower(raw));
+    var T = tokenize(s, raw, today, idx), segs = [], left = [], cur = null, date = null, firstDate = null, dateBad = false;
+    var pend = [], mods = [], i, t, hint = null, total = false, bodyw = false, neg = false;
+
+    function open(o) { cur = { id: o.id, raw: o.raw, q: [], date: date, unsure: o.unsure, lead: o.lead }; segs.push(cur); if (dateBad) cur.unsure = true; if (bodyw) { cur.bodyw = true; bodyw = false; } }
+    function dumpPend() { pend.forEach(function (w) { left.push(w.text); }); pend = []; }
+
+    for (i = 0; i < T.length; i++) {
+      t = T[i];
+      if (t.t === 'fill') {
+        if (t.total || /^(?:총|도합|합쳐서|전부|모두)$/.test(t.w || '')) total = true;
+        if (/^(?:맨몸|맨몸으로)$/.test(t.w || '')) bodyw = true;
+        if (/^(?:보조|어시스트|어시|밴드|도움)$/.test(t.w || '')) left.push(t.text);
+        continue;
+      }
+      if (t.t === 'skip') { left.push(t.text); continue; }
+      if (t.t === 'hint') { hint = t.r; continue; }
+      if (t.t === 'not') { neg = true; continue; }
+      if (t.t === 'date') {
+        dumpPend();
+        if (t.date === false) { left.push(t.text); dateBad = true; segs.forEach(function () {}); }
+        else { date = t.date; dateBad = false; if (firstDate === null) firstDate = { date: t.date, at: segs.length }; }
+        cur = null; neg = false; continue;
+      }
+      if (t.t === 'word') {
+        if (/^맨몸(?:으로|에|은)?$/.test(t.w)) { if (cur && !cur.q.length) cur.bodyw = true; else bodyw = true; continue; }
+        pend.push(t); continue;
+      }
+      if (t.t === 'ex') {
+        var ask = false, pre = [];
+        while (pend.length && (MOD_ASK.test(pend[pend.length - 1].w) || MOD_SAFE.test(pend[pend.length - 1].w))) { var w = pend.pop(); if (MOD_ASK.test(w.w)) ask = true; pre.unshift(w.text); }
+        // 숫자를 이미 받은 운동 뒤의 모르는 말은 그냥 남겨 둬요
+        dumpPend();
+        if (neg && cur && !cur.q.length) segs.pop();
+        neg = false;
+        open({ id: t.id, raw: pre.concat(t.text).join(' '), unsure: t.unsure || ask });
+        hint = null; continue;
+      }
+      // 숫자
+      if (pend.length) {
+        var last = pend[pend.length - 1];
+        if (cur && !cur.q.length && !cur.lead) { // '벤치 스트릭트하게 60'
+          if (pend.some(function (w) { return !w.comment && !w.body && !MOD_SAFE.test(w.w); })) cur.unsure = true;
+          dumpPend();
+        } else if (last.comment) dumpPend();
+        else {
+          var name = [];
+          while (pend.length && !pend[pend.length - 1].comment) name.unshift(pend.pop());
+          if (name.length > 1 && name[0].body) left.push(name.shift().text);
+          dumpPend();
+          var nm = name.map(function (w) { return w.text; }).join(' ');
+          open({ id: null, raw: stripName(nm), unsure: true });
+        }
+      }
+      if (!cur) open({ id: ctx.lastEx && DATA.byId(ctx.lastEx) ? ctx.lastEx : null, raw: '', lead: true });
+      if (neg) { // '60 아니 70킬로'
+        for (var z = cur.q.length - 1; z >= 0; z--) if (cur.q[z].u === t.u || !t.u || !cur.q[z].u) { cur.q.splice(z, 1); cur.unsure = true; break; }
+        neg = false;
+      }
+      if (bodyw && !cur.q.length) { cur.bodyw = true; bodyw = false; }
+      t.hint = hint; hint = null; t.total = total; total = false;
+      cur.q.push(t);
+    }
+    dumpPend();
+
+    // '60킬로로 10회 벤치' — 숫자를 먼저 말하고 운동을 나중에 말함
+    var n = segs.length;
+    if (n > 1 && segs[0].lead && segs[0].q.length && segs[n - 1].id && !segs[n - 1].q.length) {
+      for (i = n - 1; i > 0; i--) { segs[i].q = segs[i - 1].q; if (n > 2) segs[i].unsure = true; }
+      if (segs[1].date === null) segs[1].date = segs[0].date;
+      segs.shift();
+    }
+    // '빈바로 벤치 20개', '60킬로 벤치 10개' — 무게만 먼저 말함
+    n = segs.length;
+    if (n > 1 && segs[0].lead && segs[1].id && segs[0].q.length === 1 && segs[1].q.length && /^(?:kg|lb|s)$/.test(segs[0].q[0].u) && !segs[1].q.some(function (x) { return x.u === segs[0].q[0].u || (x.u === 'kg' && segs[0].q[0].u === 'lb'); })) {
+      segs[1].q.unshift(segs[0].q[0]); segs[1].date = segs[1].date || segs[0].date; segs.shift();
+    }
+    // 끝에 말한 날짜는 전체에 적용
+    if (firstDate && firstDate.at === segs.length) segs.forEach(function (g) { g.date = firstDate.date; });
+
+    // 같은 운동을 이어 말하면 합치기
+    var merged = [];
+    segs.forEach(function (g) {
+      var p = merged[merged.length - 1];
+      g.said = !!g.date; g.date = g.date || today; // 날짜를 말했는지
+      if (g.id && !g.q.length && !g.bodyw && segs.some(function (o) { return o !== g && o.id === g.id && o.q.length && (o.date || today) === g.date; })) return;
+      if (p && g.id && p.id === g.id && p.date === g.date) { p.parts.push(g); p.said = p.said || g.said; return; }
+      merged.push({ id: g.id, raw: g.raw, date: g.date, said: g.said, parts: [g] });
+    });
+
+    var items = merged.map(function (g) {
+      var sets = [], un = false;
+      g.parts.forEach(function (p) {
+        var b = build(p);
+        sets = sets.concat(b.sets); un = un || b.unsure; left = left.concat(b.left);
+      });
+      if (g.date > today || /(?:^|\s)(?:내일|모레)/.test(raw)) un = true;
+      return { ex: g.id, rawName: g.raw || (g.id ? DATA.byId(g.id).name : ''), sets: sets, date: g.date, dateSaid: g.said, unsure: un };
+    });
+
+    // '벤치 마지막 세트 지워줘' — 그 운동의 마지막 세트
+    if (command === 'undoSet' && items.length === 1 && items[0].ex && items[0].sets.every(function (x) { return x.reps === null && x.sec === null && !x.kg; })) {
+      return { items: [], leftovers: left.filter(Boolean).join(' '), command: command, count: count, ex: items[0].ex };
+    }
+    // '벤치 취소해줘'
+    if (!command && new RegExp(CANCEL).test(s) && items.every(function (it) { return it.ex && it.sets.every(function (x) { return x.reps === null && x.sec === null && !x.kg; }); }) && (!items.length || (items.length === 1 && items[0].ex === ctx.lastEx))) {
+      return { items: [], leftovers: '', command: 'undo' };
+    }
+    var out = { items: items, leftovers: left.filter(Boolean).join(' '), command: command };
+    if (count !== null) out.count = count;
+    return out;
+  }
+
+  var api = { parse: parse };
+  root.GymParser = api;
+  if (typeof module !== 'undefined') module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
