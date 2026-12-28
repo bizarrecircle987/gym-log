@@ -173,6 +173,9 @@
     ['battle_rope', '배틀로프', '유산소', 't', 0, 'df.35 ds.3 ff.3 ob.2 au.2 al.2 lu.2 bi.15', '배틀로우프,베틀로프,battle rope']
   ];
 
+  // 보디빌딩 운동이 아니라 고르기, 찾아보기, 비슷한 이름 추천에서 뺐어요(off). 지우지 않아서 예전 기록, 루틴, 백업은 이름 그대로고, 이름을 정확히 말하면 알아들어요.
+  var OFF = ' power_clean snatch thruster burpee mountain_climber kettlebell_swing battle_rope swimming ';
+
   var TYPE = { w: 'weight', b: 'bodyweight', t: 'time' };
 
   function muscles(s) {
@@ -189,6 +192,7 @@
       id: r[0], name: r[1], aliases: r[6].split(',').map(function (a) { return a.trim(); }).filter(Boolean),
       group: r[2], muscles: muscles(r[5]), type: TYPE[r[3]], bw: r[4]
     };
+    if (OFF.indexOf(' ' + e.id + ' ') >= 0) e.off = true;
     if (/^assisted_/.test(e.id)) e.assist = true; // 말한 무게는 '덜어 주는' 무게라 kg를 음수로 저장해요
     return e;
   });

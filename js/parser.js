@@ -87,7 +87,7 @@
     });
     Object.keys(m).forEach(function (k) {
       (first[k[0]] || (first[k[0]] = [])).push(k);
-      var jm = jamo(k); list.push({ k: k, j: jm, id: m[k], m: mask(jm) });
+      var jm = jamo(k); list.push({ k: k, j: jm, id: m[k], m: mask(jm), off: !!DATA.byId(m[k]).off });
     });
     for (var c in first) first[c].sort(function (a, b) { return b.length - a.length; });
     index = { map: m, first: first, list: list }; indexVer = v;
@@ -412,7 +412,7 @@
     var b = null, jm = mask(j);
     for (var k = 0; k < idx.list.length; k++) {
       var a = idx.list[k];
-      if (a.j.length < 5 || Math.abs(a.j.length - j.length) > max || far(jm, a.m, max)) continue;
+      if (a.off || a.j.length < 5 || Math.abs(a.j.length - j.length) > max || far(jm, a.m, max)) continue;
       var d = dist(j, a.j, max);
       if (d <= max && (!b || d < b.d)) b = { id: a.id, d: d };
     }
@@ -933,6 +933,7 @@
     if (nearVer !== indexVer) { nearMemo = Object.create(null); nearVer = indexVer; }
     if (!nearMemo[k]) {
       idx.list.forEach(function (a) {
+        if (a.off) return;
         var L = Math.max(j.length, a.j.length), d = dist(j, a.j, Math.floor(L * .75)) / L;
         if (d < .72 && (!(a.id in by) || d < by[a.id])) by[a.id] = d;
       });
@@ -949,7 +950,7 @@
   // 말하는 중인 이름의 앞부분으로 짐작: 가장 짧은 별칭의 운동 ('벤치프' → 벤치프레스)
   function guess(name) {
     var k = key(name), b = null; if (k.length < 2) return null;
-    (getIndex().first[k[0]] || []).forEach(function (a) { if (a.indexOf(k) === 0 && (!b || a.length < b.length)) b = a; });
+    (getIndex().first[k[0]] || []).forEach(function (a) { if (a.indexOf(k) === 0 && !DATA.byId(index.map[a]).off && (!b || a.length < b.length)) b = a; });
     return b && index.map[b];
   }
   // 별칭과 똑같은 이름이면 그 운동 id

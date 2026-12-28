@@ -1,9 +1,11 @@
 /* 운동 사이 쉬는 시간. 남은 초를 세지 않고 '끝나는 시각'을 적어 둬서, 화면을 옮기거나 다시 열어도 맞아요. window.GymTimer
-   소리·진동은 이 화면이 켜져 있을 때만 믿을 수 있어요. (예약 알림 API는 Chrome이 그만뒀고, 숨은 화면의 타이머는 늦춰지거나 멈춰요) */
+   보고 있으면 이 화면이 울리고, 가려져 있으면 sw.js가 휴대폰 알림을 띄워요(허락했을 때만). 끝나는 시각은 sw.js에도 맡겨 둬요.
+   그래도 약속은 못 해요: 안드로이드는 뒤로 간 Chrome을 10초쯤 뒤부터 통째로 멈출 수 있고, 예약 알림 API는 Chrome이 그만뒀어요.
+   '화면이 꺼져도 울리기'(keep)는 아주 조용한 소리를 틀어 Chrome이 멈추지 않게 부탁해요. 대신 듣던 음악이 멈출 수 있어서 처음엔 꺼 둬요. */
 (function () {
 'use strict';
 var KEY = 'gym.rest', LATE = 5000, KEEP = 15 * 6e4;
-var s = null, cfg = function () { return {}; }, paint = function () { }, tick = 0, ac = null, lock = null, asking = false, mem = null;
+var s = null, cfg = function () { return {}; }, paint = function () { }, tick = 0, ac = null, lock = null, asking = false, mem = null, label = function () { return {}; }, act = function () { }, armed = '', sent = 0, looking = false, hum = null, humFor = 0;
 function num(v) { return typeof v === 'number' && isFinite(v); }
 function read() {
   var o = mem; try { o = JSON.parse(localStorage.getItem(KEY)); } catch (e) { }
@@ -44,9 +46,50 @@ function step() {
   if (s && s.hold == null) {
     var over = Date.now() - s.end;
     if (over > KEEP) { s = null; write(); clearInterval(tick); }
-    else if (over >= 0 && !s.rang && !(document.hidden && over < 1200)) { var end = s.end, o = read(); if (o && o.end === end && o.rang) s.rang = true; else { s.rang = true; if (over < LATE) once(); write(); } } // 보이는 창이 먼저 울려요
+    else if (over >= 0 && !s.rang && !looking && !(document.hidden && over < 1200)) { var end = s.end, o = read(); if (o && o.end === end && o.rang) s.rang = true; else { s.rang = true; if (document.hidden && can()) { sent = end; post(card()); } else if (over < LATE) once(); write(); } } // 보이는 창이 먼저 울려요
   }
-  awake(); paint(view());
+  arm(); keep(); awake(); paint(view());
+}
+/* 휴대폰 알림. 띄우고 치우는 일은 sw.js 한 곳에서만 해요 (창이 여럿이어도 하나, 보는 창이 있으면 안 띄움) */
+function able() { return !!(window.GYM_SOLO && window.Notification && navigator.serviceWorker && isSecureContext && window.top === window); }
+function can() { return able() && Notification.permission === 'granted' && cfg().note !== false; }
+function post(m) { if (able()) navigator.serviceWorker.ready.then(function (r) { if (r.active) r.active.postMessage(m); }).catch(function () { }); }
+function card() { var c = cfg(), l = label() || {}; return { rest: 'arm', end: s.end, body: l.body || '', vib: c.vib !== false, mute: c.sound === false && c.vib === false, keep: !!(hum && !hum.paused) }; }
+/* 끝나는 시각이나 다음 세트가 바뀌면 다시 맡겨요. 서비스 워커는 한 번에 5분까지만 일해서 1분마다 새로 맡겨요 */
+function arm() {
+  var k = '', now = Date.now(), m;
+  if (s && s.hold == null && can()) { if (s.end <= now) return; m = card(); k = JSON.stringify(m) + Math.floor((now - s.start) / 6e4); }
+  if (k === armed) return; armed = k; post(k ? m : { rest: 'off' });
+}
+/* 돌아왔을 때: 알림이 이미 울렸으면 또 울리지 않고, 남은 알림은 치워요 */
+function back() {
+  if (!able()) return go(); looking = true; go(); var done = false, end = s && s.end;
+  function fin(rang) { if (done) return; done = true; looking = false; if (rang && s && s.end === end) { s.rang = true; write(); } go(); }
+  setTimeout(fin, 600);
+  navigator.serviceWorker.ready.then(function (r) { return r.getNotifications({ tag: 'gym-rest' }); }).then(function (l) { l.forEach(function (n) { n.close(); }); fin(l.some(function (n) { return n.data && n.data.end === end; })); }).catch(function () { fin(); });
+}
+function heard(e) { // sw.js가 보낸 말
+  var m = e.data || {};
+  if (m.rest === 'self') { if (s && sent === m.end && s.end === m.end) { sent = 0; if (Date.now() - m.end < LATE) once(); } } // 알림 대신 이 화면이 울려요
+  else if (m.rest === 'more') more(m.from, m.end); else if (m.rest === 'start' || m.rest === 'open') { if (m.rest === 'start' && s && s.end === m.from) end(); act(); }
+}
+function more(from, to) { if (!s || s.end !== from || s.hold != null) return; s.end = to; s.len = Math.max(1, Math.min(s.len, Math.ceil((to - Date.now()) / 1000))); s.rang = false; write(); go(); }
+/* 화면이 꺼져도 울리기: 쉬는 동안만 거의 들리지 않는 소리. 다른 앱이 소리를 가져가면 그대로 양보하고 다시 뺏지 않아요 */
+function tone() { // 12초, 40Hz, 최대 크기의 0.2%
+  var r = 8000, n = r * 12, b = new DataView(new ArrayBuffer(44 + n * 2)), t = function (o, x) { for (var i = 0; i < 4; i++) b.setUint8(o + i, x.charCodeAt(i)); };
+  t(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); t(8, 'WAVE'); t(12, 'fmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, r, true); b.setUint32(28, r * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); t(36, 'data'); b.setUint32(40, n * 2, true);
+  for (var i = 0; i < n; i++) b.setInt16(44 + i * 2, Math.round(Math.sin(2 * Math.PI * 40 * i / r) * 66), true);
+  return URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
+}
+function keep() {
+  var c = cfg(), want = !!(window.GYM_SOLO && c.on && c.keep && s && s.hold == null && Date.now() - s.end < 3e4);
+  if (!want) { humFor = 0; if (hum && !hum.paused) { hum.pause(); try { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; } catch (e) { } } return; }
+  if (humFor === s.start) return; humFor = s.start; // 한 번 쉴 때 한 번만 틀어요
+  try {
+    if (!hum) { hum = new Audio(tone()); hum.loop = true; }
+    if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: '쉬는 중', artist: '운동 기록' });
+    hum.play().catch(function () { });
+  } catch (e) { }
 }
 /* 소리: 듣던 음악을 멈추지 않는 짧은 Web Audio 소리. 화면을 한 번이라도 눌러야 켜져요 */
 function unlock() { if (!cfg().on || !cfg().sound) return; try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { } }
@@ -74,12 +117,18 @@ function awake() {
   if (lock || asking) return; asking = true;
   navigator.wakeLock.request('screen').then(function (l) { asking = false; lock = l; l.addEventListener('release', function () { if (lock === l) lock = null; }); }, function () { setTimeout(function () { asking = false; }, 1e4); });
 }
+/* 화면을 새로 연 뒤에는 한 번 눌러야 소리를 틀 수 있어요 */
+function touch() { unlock(); if (hum && hum.paused && humFor && !hum.currentTime) hum.play().catch(function () { }); }
 function sync() { s = cfg().on ? read() : null; go(); }
 function init(o) {
-  cfg = o.cfg; paint = o.paint; sync();
-  addEventListener('pointerdown', unlock, true);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && s) go(); });
+  cfg = o.cfg; paint = o.paint; label = o.label || label; act = o.open || act;
+  s = cfg().on ? read() : null; var h = /^#rest-(start|more)-(\d+)$/.exec(location.hash); // 닫혀 있던 앱을 알림에서 열었을 때
+  if (h) { history.replaceState(null, '', location.pathname + location.search); if (h[1] === 'start') { if (s && s.end === +h[2]) end(); } else more(+h[2], Date.now() + 3e4); }
+  if (document.hidden) go(); else back();
+  if (able()) { navigator.serviceWorker.addEventListener('message', heard); navigator.serviceWorker.startMessages(); }
+  addEventListener('pointerdown', touch, true);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) back(); else if (s) step(); });
   addEventListener('storage', function (e) { if (e.key === KEY) sync(); });
 }
-window.GymTimer = { try: function (k) { if (k === 'sound') beep(); else buzz(); }, init: init, start: start, ready: ready, begin: begin, end: end, resume: resume, add: add, toggle: toggle, stop: stop, ring: ring, view: view, has: function (ids) { return !!s && ids.some(function (i) { return s.ids.indexOf(i) >= 0; }); }, get lock() { return lock; } };
+window.GymTimer = { get able() { return able(); }, off: function () { armed = ''; post({ rest: 'off' }); }, try: function (k) { if (k === 'sound') beep(); else buzz(); }, init: init, start: start, ready: ready, begin: begin, end: end, resume: resume, add: add, toggle: toggle, stop: stop, ring: ring, view: view, has: function (ids) { return !!s && ids.some(function (i) { return s.ids.indexOf(i) >= 0; }); }, get lock() { return lock; } };
 })();

@@ -10,15 +10,16 @@ const wide = (t, fs) => [...t].reduce((a, c) => a + (/[0-9]/.test(c) ? .47 : /[:
 /* 원판에 적을 숫자. [숫자, 단위] */
 const face = x => x.sec == null ? [String(x.reps), ''] : x.sec < 100 ? [String(x.sec), '초'] : x.sec % 60 ? [`${Math.floor(x.sec / 60)}:${String(x.sec % 60).padStart(2, '0')}`, ''] : [String(x.sec / 60), '분'];
 /* sets → 봉마다 {plates:[{i,x,w,h,fs,rot,n,u}], labels:[{x,row,t}], right}. 자리가 좁으면 얇게, 그래도 안 되면 숫자를 세워요 */
-function lay(sets, { W, ref = 0, name = x => String(x.kg) }) {
-  const out = [], av = W - L - END;
+/* cut = {n, w}: 앞의 n개(한 것) 뒤에 잠금쇠 자리 w를 비워 둬요. 봉마다 clip = 잠금쇠의 x */
+function lay(sets, { W, ref = 0, name = x => String(x.kg), cut = null }) {
+  const out = [];
   for (let a = 0; a < Math.max(1, sets.length); a += PER) {
-    const part = sets.slice(a, a + PER), p = Math.min(PITCH, av / Math.max(1, part.length)), w = r1(p - (p > 30 ? 2.5 : .5)), room = w - (p > 30 ? 7 : 3);
+    const part = sets.slice(a, a + PER), c0 = cut && cut.n > a ? Math.min(part.length, cut.n - a) : 0, gap = c0 ? cut.w : 0, av = W - L - END - gap, p = Math.min(PITCH, av / Math.max(1, part.length)), w = r1(p - (p > 30 ? 2.5 : .5)), room = w - (p > 30 ? 7 : 3);
     let fs = 22; const fits = f => part.every(s => wide(face(s).join(''), f) <= room); while (fs > 14 && !fits(fs)) fs--; const rot = !fits(fs); if (rot) fs = 16; // 한 봉의 숫자는 크기도 방향도 같게
-    const plates = part.map((s, j) => { const [n, u] = face(s); return { i: a + j, x: r1(L + p * j), w, h: height(s.kg, ref), fs, rot, thin: p <= 30, n, u }; });
+    const plates = part.map((s, j) => { const [n, u] = face(s); return { i: a + j, x: r1(L + p * j + (c0 && j >= c0 ? gap : 0)), w, h: height(s.kg, ref), fs, rot, thin: p <= 30, n, u }; });
     const runs = []; part.forEach((s, j) => { const c = plates[j].x + w / 2, t = name(s), l = runs[runs.length - 1]; if (l && l.t === t) l.b = c; else runs.push({ t, a: c, b: c }); });
     const end = [-1e9, -1e9], labels = []; if (runs.length > 1 || sets.length > PER) for (const r of runs) { const half = [...r.t].reduce((q, c) => q + (/[0-9.]/.test(c) ? 7 : 13), 0) / 2 + 2, x = r1((r.a + r.b) / 2), row = x - half >= end[0] ? 0 : x - half >= end[1] ? 1 : -1; if (row < 0) continue; end[row] = x + half; labels.push({ x, row, t: r.t }); }
-    out.push({ plates, labels, right: Math.max(...end) });
+    out.push({ plates, labels, right: Math.max(...end), clip: c0 ? r1(L + p * c0 - (p > 30 ? 2.5 : .5) + 1) : null });
   }
   return out;
 }
