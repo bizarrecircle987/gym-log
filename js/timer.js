@@ -8,26 +8,39 @@ function num(v) { return typeof v === 'number' && isFinite(v); }
 function read() {
   var o = mem; try { o = JSON.parse(localStorage.getItem(KEY)); } catch (e) { }
   if (!o || !num(o.end) || !num(o.start) || !num(o.len) || o.start > Date.now() + 6e4) return null;
-  return { start: o.start, end: o.end, len: Math.max(1, o.len), hold: num(o.hold) ? o.hold : null, rang: o.rang === true, prev: num(o.prev) ? o.prev : null, ids: Array.isArray(o.ids) ? o.ids : [] };
+  return { start: o.start, end: o.end, len: Math.max(1, o.len), hold: num(o.hold) ? o.hold : null, rang: o.rang === true, prev: num(o.prev) ? o.prev : null, ready: o.ready === true, ended: num(o.ended) ? o.ended : null, ids: Array.isArray(o.ids) ? o.ids : [] };
 }
 function write() { mem = s; try { if (s) localStorage.setItem(KEY, JSON.stringify(s)); else localStorage.removeItem(KEY); } catch (e) { } }
 function view() { // 화면이 그릴 것만
   if (!s) return null; var now = Date.now(), left = s.hold != null ? s.hold : s.end - now;
-  return { phase: s.hold != null ? 'hold' : left > 0 ? 'run' : 'over', left: Math.max(0, Math.ceil(left / 1000)), frac: Math.max(0, Math.min(1, left / 1000 / s.len)), rested: Math.max(0, Math.round((now - s.start) / 1000)), prev: s.prev };
+  return { phase: s.ended != null ? 'ended' : s.ready ? 'ready' : s.hold != null ? 'hold' : left > 0 ? 'run' : 'over', left: Math.max(0, Math.ceil(left / 1000)), frac: Math.max(0, Math.min(1, left / 1000 / s.len)), rested: Math.max(0, Math.round((now - s.start) / 1000)), prev: s.prev };
 }
 function start(len, ids) {
   if (!cfg().on) return; var now = Date.now(), prev = s ? Math.round((now - s.start) / 1000) : null;
   s = { start: now, end: now + len * 1000, len: len, hold: null, rang: false, prev: prev, ids: ids || [] }; write(); go();
 }
+/* 세트를 적은 뒤: 길이만 정해 두고 기다려요. 누르면(begin) 그때부터 재요 */
+function ready(len, ids) {
+  if (!cfg().on) return; var now = Date.now();
+  s = { start: now, end: now + len * 1000, len: len, hold: len * 1000, rang: false, prev: !s ? null : s.ready ? s.prev : Math.round((now - s.start) / 1000), ready: true, ids: ids || [] }; write(); go();
+}
+/* 운동 시작: 쉬기를 끝내요. 잘못 눌렀으면 5분 안에 남은 만큼 이어서 쉴 수 있어요 */
+function end() {
+  if (!s || s.ready || s.ended != null) return; var now = Date.now(), left = s.hold != null ? s.hold : s.end - now;
+  if (left < 1000) { s = null; } else { s.hold = left; s.ended = now; } write(); go();
+}
+function resume() { if (!s || s.ended == null) return; s.end = Date.now() + s.hold; s.hold = null; s.ended = null; write(); go(); }
+function begin() { if (!s || !s.ready) return; var now = Date.now(); s.start = now; s.end = now + s.len * 1000; s.hold = null; s.ready = false; write(); go(); }
 function add(d) {
-  if (!s) return; var now = Date.now();
+  if (!s || s.ready || s.ended != null) return; var now = Date.now();
   if (s.hold != null) s.hold = Math.max(1000, s.hold + d * 1000); else s.end = Math.max(now, Math.max(s.end, now) + d * 1000);
   s.len = Math.max(s.len, Math.ceil((s.hold != null ? s.hold : s.end - now) / 1000)); if (d > 0) s.rang = false; write(); go();
 }
-function toggle() { if (!s) return; var now = Date.now(); if (s.hold != null) { s.end = now + s.hold; s.hold = null; } else if (s.end > now) s.hold = s.end - now; write(); go(); }
+function toggle() { if (!s || s.ready || s.ended != null) return; var now = Date.now(); if (s.hold != null) { s.end = now + s.hold; s.hold = null; } else if (s.end > now) s.hold = s.end - now; write(); go(); }
 function stop() { s = null; write(); go(); }
 function go() { clearInterval(tick); if (s) tick = setInterval(step, 250); step(); }
 function step() {
+  if (s && (s.ready && Date.now() - s.start > KEEP || s.ended != null && Date.now() - s.ended > 3e5)) { s = null; write(); clearInterval(tick); }
   if (s && s.hold == null) {
     var over = Date.now() - s.end;
     if (over > KEEP) { s = null; write(); clearInterval(tick); }
@@ -68,5 +81,5 @@ function init(o) {
   document.addEventListener('visibilitychange', function () { if (!document.hidden && s) go(); });
   addEventListener('storage', function (e) { if (e.key === KEY) sync(); });
 }
-window.GymTimer = { try: function (k) { if (k === 'sound') beep(); else buzz(); }, init: init, start: start, add: add, toggle: toggle, stop: stop, ring: ring, view: view, has: function (ids) { return !!s && ids.some(function (i) { return s.ids.indexOf(i) >= 0; }); }, get lock() { return lock; } };
+window.GymTimer = { try: function (k) { if (k === 'sound') beep(); else buzz(); }, init: init, start: start, ready: ready, begin: begin, end: end, resume: resume, add: add, toggle: toggle, stop: stop, ring: ring, view: view, has: function (ids) { return !!s && ids.some(function (i) { return s.ids.indexOf(i) >= 0; }); }, get lock() { return lock; } };
 })();

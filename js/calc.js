@@ -135,7 +135,9 @@ function make(sets, o) {
     var big = function (a, b) { return (b.k === 'maxKg') - (a.k === 'maxKg') || Math.abs(b.d) - Math.abs(a.d); }; m.up.sort(big); m.down.sort(big);
     m.ex = m.up.concat(m.flat, m.down, m.new); m.sum = T.summary(sets, r, BODY);
     var u = m.up.length, d = m.down.length, k = u + d + m.flat.length;
-    m.verdict = days.length < 6 || k < 3 ? 'early' : u > k / 2 ? 'up' : d > k / 2 || (d > u && d >= k / 3) ? 'down' : 'flat';
+    // 견줄 기록이 적어도(운동 3개, 6일 미만) 달라진 것은 달라졌다고 말해요. early는 견줄 것이 하나도 없을 때만
+    m.few = days.length < 6 || k < 3;
+    m.verdict = !k ? 'early' : m.few ? (u && d ? 'mixed' : u ? 'up' : d ? 'down' : 'flat') : u > k / 2 ? 'up' : d > k / 2 || (d > u && d >= k / 3) ? 'down' : 'flat';
     return (c.model[key] = m);
   }
   function stress(r) { var key = r.from + r.to; c.st = c.st || {}; return c.st[key] || (c.st[key] = T.stress(sets, sets, r, BODY, TODAY)); }

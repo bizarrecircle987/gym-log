@@ -258,7 +258,7 @@
   function read0(text, o) {
     var raw = clean(text), hold = null, away = [];
     if (o.partial) { var tl = tail(raw); if (tl) { hold = { text: tl.text, value: P.number(tl.num) }; raw = tl.rest; } }
-    var notDone = NOTDONE.test(raw), soft = SOFT.test(raw), body = raw.replace(/\?/g, ' ');
+    var notDone = NOTDONE.test(raw), soft = SOFT.test(raw), body = P.labels(raw.replace(/\?/g, ' '));
     [LATER, AWAY].forEach(function (r) { body = body.replace(r, function (m) { away.push(m.trim()); return ' '; }); });
     var ctx = { lastEx: o.lastEx, today: o.today, routines: o.routines }, f = repair(body, !!o.gym), r = P.parse(f.text, ctx);
     if (!f.again && r.items.some(function (i) { return i.ex; }) && /\d{3}|\d\d\s?세트/.test(f.text)) { var fx = []; var t2 = unglue(f.text, fx); if (fx.length) { f.text = t2; f.fixed = f.fixed.concat(fx); r = P.parse(t2, ctx); } }
@@ -267,7 +267,7 @@
       f.text = f.text.replace(rx('(' + NUM + ')\\s?분(?=\\s|$|씩)'), function (m, a) { f.fixed.push({ heard: m, meant: a + ' 번', num: 1 }); return a + '번'; });
       r = P.parse(f.text, ctx);
     }
-    var out = { tidy: [], command: r.command || null, name: r.name, count: r.count, commandEx: r.ex, hold: hold, notDone: notDone, unused: [r.leftovers].concat(away).filter(Boolean).join(' ').trim(), text: raw };
+    var out = { tidy: [], command: r.command || null, name: r.name, count: r.count, bare: r.bare, commandEx: r.ex, hold: hold, notDone: notDone, unused: [r.leftovers].concat(away).filter(Boolean).join(' ').trim(), text: raw };
     if (r.command === 'routine') return out;
     var chat = out.unused.split(/\s+/).filter(function (w) { return w && !FILLW.test(w); }), used = {};
     out.chat = chat;
@@ -317,7 +317,7 @@
       if (!it.sure && i.named) it.close = P.near(i.rawName, 4).filter(function (c) { return c.d < .56; }).map(function (c) { return { exId: c.id, name: D.byId(c.id).name }; }).filter(function (c) { return !D.byId(c.exId).hidden && c.exId !== id; }).slice(0, id ? 2 : 3);
       out.tidy.push(finish(it));
     });
-    if (hold && out.tidy.length) { var last = out.tidy[out.tidy.length - 1]; hold.slot = nextSlot(last); }
+    if (hold && out.tidy.length) { var last = out.tidy[out.tidy.length - 1]; hold.slot = P.labelEnd(raw) || nextSlot(last); }
     return out;
   }
   function subseq(a, b) { var i = 0; for (var j = 0; j < b.length && i < a.length; j++) if (a[i] === b[j]) i++; return i === a.length; }
@@ -339,13 +339,14 @@
 
   // ───────────────────────── 빈칸 채우기
   function fill(open, text, o) { // open: 빈칸이 있는 tidy 하나. 못 채우면 null
-    var a = open.ask || need(open), s = clean(text), hold = null; if (!a) a = open.missing[0]; if (!a) return null;
+    var a = open.ask || need(open), s = P.labels(clean(text)), hold = null; if (!a) a = open.missing[0]; if (!a) return null;
     if (o.partial) { var tl = tail(s); if (tl) { hold = { text: tl.text, value: P.number(tl.num), slot: a }; s = tl.rest; } }
     var it = JSON.parse(JSON.stringify(open)), got = [], fx = [];
     s = s.replace(/(?:^|\s)(?:음+|어+|아+|그|한|약|아마|네|예|응|무게는?|횟수는?|세트는?)(?=\s|$)/g, ' ').replace(/\s?(?:정도|쯤|이요|이에요|예요|이야|요|야|했어요?|입니다|이었어요?)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
     if (!s) return hold ? { it: open, got: [], hold: hold } : null;
     if (NOTDONE.test(s)) return null;
     function set(slot, v) {
+      if (slot === 'kg' && v > 0 && it.exId && D.byId(it.exId).assist) v = -v; // 덜어 주는 무게
       if (slot === 'kg') it.sets.forEach(function (x) { if (x.kg === null || !open.sets.some(function (y) { return y.kg === null; })) x.kg = v; });
       else if (slot === 'reps') { if (v % 1 || v < 1 || v > 200) return; it.sets.forEach(function (x) { if (x.reps === null) x.reps = v; }); }
       else if (slot === 'sec') it.sets.forEach(function (x) { if (x.sec === null) x.sec = v; });
@@ -373,6 +374,8 @@
     return { it: finish(it), got: got, hold: hold };
   }
 
+  // 이미 끝낸 운동을 말한 것인지 ('했어', '끝냈어', '방금 … 했다'). 아니면 할 운동으로 넣어요
+  var DID = /(?:했(?:어|다|음|습니다|네|지|고|는데|거든|더니)|끝냈|끝났|끝\s*$|마쳤|완료|성공|들었(?:어|다|음|습|고|네)|쳤(?:어|다|음|습|고)|탔|뛰었|뛰고\s?왔|걸었|버텼)/;
   // ───────────────────────── 본체
   function understand(text, o) {
     o = o || {};
@@ -380,9 +383,13 @@
     if (o.open && clean(text)) {
       for (var k = 0; k < list.length; k++) { var g = fill(o.open, list[k], o); if (g) { res.tidy = [g.it]; res.filled = g.got; res.hold = g.hold; res.picked = k; return state(res, o); } }
     }
+    // '취소', '아니야'는 지금 말하던 것만 비워요. 그 뒤에 한 말부터 새로 읽어요
+    var cut = P.cancelled(text); if (cut.cleared) { if (!cut.rest) { res.command = 'undo'; res.bare = true; res.cleared = true; res.heard = ''; res.base = ''; return state(res, o, clean(text)); } list = [cut.rest]; res.cleared = true; } else if (cut.drop !== undefined) list = [cut.rest];
+    else if (cut.rest !== clean(text)) list[0] = cut.rest;
+    text = list[0]; res.heard = text;
     list.forEach(function (t, n) {
       var c = clean(t); if (seen[c] || n > 4) return; seen[c] = 1;
-      var r = read(t, o), s = score(r) - n * .3; if (n && best && best.r.notDone) return;
+      var r = read(t, o), s = score(r) - n * .3; if (n && best && best.r.notDone || n && r.command) return; // 다른 후보만 보고 지우거나 루틴을 바꾸지 않아요
       if (!best || s > best.s + .5) best = { r: r, s: s, n: n };
     });
     var b = best.r, p = o.prev;
@@ -394,7 +401,8 @@
     res.base = clean(text);
     res.tidy = b.tidy; res.command = b.command; res.unused = b.unused; res.hold = b.hold; res.picked = best.n;
     if (b.name !== undefined) res.name = b.name; if (b.count !== undefined) res.count = b.count; if (b.commandEx) res.commandEx = b.commandEx;
-    res.notDone = b.notDone;
+    res.notDone = b.notDone; res.did = !b.notDone && DID.test(clean(text)); if (b.bare) res.bare = true;
+    if (cut.drop && !o.partial) for (var z = cut.drop; z > 0 && res.tidy.length; z--) { var lt = res.tidy[res.tidy.length - 1]; if (lt.sets.length > 1) { lt.sets.pop(); lt.setSaid = true; finish(lt); } else res.tidy.pop(); }
     return state(res, o, clean(text));
   }
   // empty 아직 없음 · hearing 듣는 중 · ok 이해했어요 · ask 빈칸 · unsure 확인 · lost 못 알아들음 · command 취소·루틴

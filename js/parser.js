@@ -191,7 +191,7 @@
     ['kg', /^(?:킬로그[램람]|키로그[램람]|킬로\s그[램람]|키로\s그[램람]|kgs?|케이지|케이쥐|킬로|키로|길로|k(?![a-z]))/],
     ['lb', /^(?:파운드|파운즈|파운트|lbs?|pounds?)/],
     ['s', /^(?:세트|셋트|쎄트|쎄뜨|세뜨|새트|세드|셑|라운드|셋(?![가-힣])|쎗|sets?|set)/],
-    ['r', /^(?:걸음|회(?!원|식|사|전근)|번(?!째|호|갈)|개(?!월|인)|렙스?|랩스?(?![가-힣])|reps?|r(?![a-z])|게(?=\s|$))/],
+    ['r', /^(?:걸음|회(?!원|식|사|전근|수)|번(?!째|호|갈)|개(?!월|인)|렙스?|랩스?(?![가-힣])|reps?|r(?![a-z])|게(?=\s|$))/],
     ['h', /^시간/], ['m', /^(?:분|min(?:utes?)?)/], ['sec', /^(?:초(?!보)|sec(?:onds?)?)/]
   ];
   function unitAt(s, i, tight) {
@@ -204,6 +204,51 @@
   }
   // 단위·숫자·운동 이름 뒤에 붙는 조사
   var PART = /^(?:에다가|에다|으로다가|로다가|이랑|씩만|씩은|씩을|씩으로|씩|에서|까지|부터|정도|짜리|으로|이었고|였고|했습니다|했어요|했는데|했다|했고|했어|했음|하고|할게|할께|해서|하기|하는데|하다가|후에|찍고|들고|달고|로|에|을|를|은|는|만|도|이|가|랑|와|과|함|요)+(?![가-힣])/;
+
+  // ───────────────────────── 이름표를 먼저 말한 숫자: '무게 60 횟수 10 세트 3' → '60kg 10회 3세트'
+  // 이름표는 바로 뒤 숫자의 것이에요. 단위를 뒤에 붙인 말('10회 3세트')은 그대로 둬요
+  var LABEL = [['k', /^(?:무게|중량|웨이트)(?:는|은|가|를|을)?(?=\s|\d)\s*/], ['r', /^(?:횟수|회수|햇수|횟\s수|반복\s?(?:횟수|회수|수)|반복)(?:는|은|가|를|을)?(?=\s|\d)\s*/], ['s', /^(?:세트\s?수|셋트\s?수|세트|셋트|새트|쎄트)(?:는|은|가|를|을)?(?=\s|\d)\s*/]];
+  var LUNIT = { k: 'kg', r: '회', s: '세트' }, LSKIP = /(?:마지막|막|첫|처음|다음|매|본|각|드[롭랍]|탑|웜업|워밍업|백오프|메인|번째|같은|똑같은|이번|저번|지난번|한|더)\s*$/;
+  function labelAt(s, i) { for (var k = 0; k < 3; k++) { var m = LABEL[k][1].exec(s.slice(i)); if (m) return { r: LABEL[k][0], end: i + m[0].length }; } return null; }
+  function bareAt(s, i) { // 단위 없이 끝나는 숫자인지. 뒤에 '세트'가 와도 그 뒤에 숫자가 또 오면 다음 숫자의 이름표예요
+    var n = numAt(s, i); if (!n) return null; var u = n.needUnit ? null : unitAt(s, n.end);
+    if (!n.needUnit && !u && (n.end >= s.length || s[n.end] === ' ')) return n;
+    return null;
+  }
+  function labels(text) {
+    var s = lower(text), out = '', i = 0, seen = false, rep = false, e0;
+    if (!/무게|중량|웨이트|횟수|회수|햇수|횟 수|반복|세트|셋트|새트|쎄트/.test(s)) return text;
+    while (i < s.length) {
+      var start = !i || s[i - 1] === ' ', l = start && !LSKIP.test(s.slice(0, i)) ? labelAt(s, i) : null, n, u, v;
+      if (l && !(l.r === 'r' && rep) && (n = numAt(s, l.end))) {
+        u = unitAt(s, n.end); v = u && u.u; var pm = PART.exec(s.slice(n.end)), ends = n.end >= s.length || s[n.end] === ' ' || !!pm;
+        var nl0 = v === 's' && s[n.end] === ' ' && labelAt(s, skipSp(s, n.end)), end = -1;
+        if (nl0 && numAt(s, nl0.end)) { u = v = null; ends = true; } // '횟수 10 세트 3'의 세트는 3의 것
+        if (l.r === 'k') end = v === 'kg' || v === 'lb' ? u.end : !u && ends ? n.end : -1;
+        else if (l.r === 'r') end = v === 'r' ? u.end : v === 's' ? (s[n.end] === ' ' && u.end >= s.length ? n.end : -1) : !u && ends && n.v % 1 === 0 ? n.end : -1;
+        else end = v === 's' || (v === 'r' && u.text !== '회' && n.v <= 10) ? u.end : !u && !n.needUnit && n.v >= 1 && n.v <= 20 && n.v % 1 === 0 && !/^(?:에|로|으로|씩)/.test(pm ? pm[0] : '') && (n.end >= s.length || s[n.end] === ' ' || pm) ? n.end : -1;
+        if (end > 0) {
+          out += v === 'lb' ? text.slice(l.end, end) : n.v + LUNIT[l.r]; i = end; seen = true; rep = l.r === 'r';
+          if (v === 's' && l.r === 'r' && end === n.end) i = s.length; // 말하는 중: '횟수 10 세트'
+          continue;
+        }
+      }
+      if ((start || (DIG.test(s[i]) && !DIG.test(s[i - 1]) && s[i - 1] !== '.')) && (n = numAt(s, i))) {
+        u = unitAt(s, n.end);
+        if (u && u.u === 's' && s[n.end] === ' ' && !n.needUnit) { // '60 10 세트 3'
+          var nl = labelAt(s, skipSp(s, n.end)), b = nl && bareAt(s, nl.end);
+          if (b && b.v <= 10 && !bareAt(s, skipSp(s, b.end)) && n.v > b.v && (seen || n.v >= 6)) { out += n.v + '회'; i = n.end; rep = true; continue; }
+        }
+        if (u && !/[가-힣a-z]/.test(s[u.end] || '')) { out += text.slice(i, u.end); i = u.end; rep = u.u === 'r'; continue; }
+        if (n.digit || u) { e0 = u ? u.end : n.end; out += text.slice(i, e0); i = e0; rep = !!u && u.u === 'r'; continue; }
+      }
+      if (s[i] !== ' ' && start) rep = rep && /^(?:반복|씩)/.test(s.slice(i));
+      out += text[i++];
+    }
+    return out;
+  }
+  // 말하는 중: 글이 이름표로 끝나면 이어질 숫자의 칸 ('… 횟수' → reps)
+  function labelEnd(text) { var m = /(?:^|\s)(무게|중량|웨이트|횟수|회수|햇수|반복|세트|세트수|셋트)(?:는|은)?\s*$/.exec(lower(text)); return !m || LSKIP.test(text.slice(0, m.index + 1)) ? null : /무게|중량|웨이트/.test(m[1]) ? 'kg' : /세트|셋트/.test(m[1]) ? 'sets' : 'reps'; }
 
   // ───────────────────────── 날짜
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -273,23 +318,45 @@
   // ───────────────────────── 취소
   var CANCEL = '(?:취소|지워|지우|삭제|없던\\s*걸로|빼\\s*줘|빼줘)';
   var CTAIL = '(?:하고|해\\s*줘요?|해\\s*주세요|해라|해요|해|시켜\\s*줘|줘요?|주세요|줄래|고|기|할게|할래|해\\s*줄래)?';
-  var UNDO1 = new RegExp('(?:방금|아까|마지막|직전|이전|바로\\s*전|금방)(?:에|에\\s*한|\\s*전|\\s*말한|\\s*한)?\\s*(?:거|것|꺼|건|걸|기록|세트|셋트|운동|말|입력)?(?:은|는|를|을)?\\s*(?:다시|좀|그냥)?\\s*' + CANCEL + '\\s*' + CTAIL);
+  var SAVED = '(?:(?:저장|기록|입력|추가)(?:한|했던|된|해\\s*둔)|적은|적었던|넣은)';
+  var UNDO0 = new RegExp('(?:^|\\s)' + SAVED + '\\s*(?:거|것|꺼|건|걸|기록|세트|셋트|운동)(?:은|는|를|을)?\\s*(?:다시|좀|그냥)?\\s*' + CANCEL + '\\s*' + CTAIL);
+  var UNDO1 = new RegExp('(?:방금|아까|마지막|직전|이전|바로\\s*전|금방)(?:에|에\\s*한|\\s*전|\\s*말한|\\s*한)?\\s*(?:' + SAVED + '\\s*)?(?:거|것|꺼|건|걸|기록|세트|셋트|운동|말|입력)?(?:은|는|를|을)?\\s*(?:다시|좀|그냥)?\\s*' + CANCEL + '\\s*' + CTAIL);
   var UNDO2 = new RegExp('^\\s*(?:아니|아|야|어|음|잠깐|잠깐만|그거|이거|저거|그건|이건|그것|한\\s*세트|잘못\\s*(?:말했어|했어|들었어|입력했어))*\\s*(?:다시|좀)?\\s*(?:' + CANCEL + '\\s*' + CTAIL + '|실행\\s*취소' + CTAIL + '|되돌려\\s*(?:줘|주세요)?|되돌리기|undo)\\s*$', 'i');
 
   // '마지막 세트 지워줘', '한 세트 취소', '방금 두 세트 빼줘' — 묶음이 아니라 세트만 지워요
   var WHEN = '(?:방금|아까|마지막|직전|이전|바로\\s*전|금방)', UCNT = '(?:(한|하나|두|세|네|다섯|여섯|일곱|여덟|아홉|열|\\d{1,2})\\s*)?';
   var USET = '(?:세트|셋트)(?:만)?(?:은|는|를|을)?\\s*(?:다시|좀|그냥)?\\s*' + CANCEL + '\\s*' + CTAIL;
-  var UNDOS1 = new RegExp(WHEN + '(?:에)?(?:\\s*(?:한|했던|적은|말한))?\\s*' + UCNT + USET);
+  var UNDOS1 = new RegExp(WHEN + '(?:에)?(?:\\s*(?:한|했던|말한|' + SAVED + '))?\\s*' + UCNT + USET);
   var UNDOS2 = new RegExp('^\\s*(?:(?:아니|아|야|어|음|잠깐만?|그거|이거|그|이|저)\\s*)*' + UCNT + USET + '\\s*$');
   var UN = { 한: 1, 하나: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10 };
+
+  /* 지금 하던 말만 지우는 말: '취소', '지워', '아니야'. 저장된 기록은 '방금 거 취소', '방금 저장한 거 지워줘'처럼 콕 집어 말해야 지워요.
+     → {rest: 그 뒤에 새로 한 말, cleared: 지울 말을 했는지} */
+  var STOP1 = new RegExp('(?:^|\\s)(?:(?:다|전부|모두|싹|그냥|그거|이거|그건|이건|아니)\\s*)*(?:취소|지워|지우|삭제|없던\\s*걸로)\\s*' + CTAIL + '(?![가-힣])', 'g');
+  var STOP2 = /(?:^|\s)(?:아니야|아니에요|아니예요|아냐|아니다|아닌데)\s*$/, SOFTNO = /(^|\s)(?:아니야|아냐|아니에요|아니예요)(?=\s)/g;
+  function cancelled(text) {
+    var s = clean(text), at = 0, m, exp = null;
+    function pick(x) { if (x && (!exp || x.index + x[0].length > exp.index + exp[0].length)) exp = x; }
+    pick(UNDOS1.exec(s)); pick(UNDO1.exec(s)); pick(UNDO0.exec(s));
+    if (exp) { // 말하던 것 바로 뒤의 '방금 거 취소'는 그 말을 두고 한 거예요. '저장한 거'라고 하면 저장된 기록이에요
+      var head = s.slice(0, exp.index).trim(), tail = s.slice(exp.index + exp[0].length).trim(), sets = UNDOS1.exec(s);
+      if (!/\d|(?:킬로|키로|회|번|개|세트|분|초)(?:\s|$)/.test(head) || new RegExp(SAVED + '|기록').test(exp[0])) return { rest: s.trim(), cleared: false };
+      if (sets) return { rest: (head + ' ' + tail).trim(), cleared: false, drop: tail ? 0 : sets[1] ? UN[sets[1]] || Math.max(1, +sets[1]) : 1 };
+      return { rest: tail, cleared: true };
+    }
+    STOP1.lastIndex = 0;
+    while ((m = STOP1.exec(s))) at = m.index + m[0].length;
+    if (STOP2.test(s)) at = s.length;
+    return { rest: s.slice(at).replace(SOFTNO, '$1아니').trim(), cleared: at > 0 };
+  }
 
   // ───────────────────────── 말
   var FILL = {};
   ('음 어 아 야 자 네 예 응 엄 흠 그 저 뭐 막 좀 딱 또 더 다 총 전부 모두 합쳐서 그리고 그리구 그다음 그다음에 그담에 그담 다음 다음에 다음은 다음엔 담에 이어서 이제 그럼 그래서 근데 그런데 그냥 이번엔 이번에는 이번에 ' +
     '했어 했어요 했다 했고 했음 했습니다 했는데 했지 했네 했거든 했거든요 하고 하고서 한 하고나서 함 해 해서 해줘 하나 들고 들었어 들었고 들었다 들어서 쳤어 쳤고 쳤다 뛰었어 뛰었고 뛰었다 뛰고 뛴 탔어 탔고 타고 탔다 걸었어 걸었고 버텼어 버텼고 버티기 버티고 달고 매달고 달아서 차고 추가 추가로 추가해서 추가해줘 ' +
     '기록 기록해 기록해줘 기록해줘요 저장 저장해 저장해줘 입력 입력해줘 적어줘 적어 써줘 넣어줘 부탁해 끝 끝났어 끝냈어 완료 마무리 마무리로 이렇게 이런식으로 먼저 처음 처음에 처음엔 처음에는 시작 시작해서 시작은 마지막 마지막에 마지막으로 마지막은 마지막엔 마지막에는 ' +
-    '세트 세트는 세트당 세트에 세트마다 세트로 셋트 매세트 각 각각 각각은 매 씩 정도 약 대략 한번에 무게 무게는 무게로 무게를 중량 중량은 횟수 횟수는 반복 반복수 세트수 세트수는 같은 똑같은 진행 진행했어 진행했습니다 성공 성공했어 번갈아서 같은 같은무게로 같은무게 똑같이 올려서 올리고 올렸어 내려서 내리고 낮춰서 증량 증량해서 감량해서 바꿔서 ' +
-    '한쪽 한쪽에 양쪽 양쪽에 양쪽다 한손 한손에 양손 양손에 한팔 한팔에 손에 팔에 쪽 쪽에 짜리 짜리로 덤벨로 바벨로 머신으로 기구로 워밍업 워밍업으로 웜업 웜업으로 본세트 본세트는 탑세트 탑세트는 탑셋 백오프 백오프세트 드롭세트 드랍세트 드롭셋 휴식 쉬고 쉬었다가 ' +
+    '세트 세트는 세트당 세트에 세트마다 세트로 셋트 매세트 각 각각 각각은 매 씩 정도 약 대략 한번에 무게 무게는 무게로 무게를 중량 중량은 횟수 횟수는 회수 햇수 웨이트 반복 반복수 세트수 세트수는 같은 똑같은 진행 진행했어 진행했습니다 성공 성공했어 번갈아서 같은 같은무게로 같은무게 똑같이 올려서 올리고 올렸어 내려서 내리고 낮춰서 증량 증량해서 감량해서 바꿔서 ' +
+    '한쪽 한쪽에 양쪽 양쪽에 양쪽다 한손 한손에 양손 양손에 한팔 한팔에 손에 팔에 쪽 쪽에 짜리 짜리로 덤벨로 바벨로 머신으로 기구로 워밍업 워밍업으로 웜업 웜업으로 본세트 본세트는 나머지 나머지는 나머지도 탑세트 탑세트는 탑셋 백오프 백오프세트 드롭세트 드랍세트 드롭셋 휴식 쉬고 쉬었다가 ' +
     '운동 운동했어 운동은 루틴 루틴은 헬스 헬스장 오늘의 나 나는 내가 진짜 완전 겨우 간신히 가볍게 무겁게 천천히 빨리 힘들게 회 개 번 킬로 키로 kg reps sets 으로 로 에 는 은 을 를 도 이 가 랑 이랑 와 과 요 x and 곱하기 도합 연속 쭉 계속 이거 그거 저거 저기 이 오케이 오키 좋아 인가 이었나 였나 였어 이었어 이야 이고 까지 이상 밴드 보조 어시스트 어시 도움 도움받아서')
     .split(' ').forEach(function (w) { FILL[w] = 1; });
   // 운동 앞의 기구·자세 말. 뜻이 달라질 수 있는 기구는 확인을 받아요
@@ -377,6 +444,8 @@
     return best;
   }
 
+  // '마지막은', '마지막 세트만', '마지막 두 세트는', '첫 세트는'. 세트 수를 이미 말했으면 그 안의 그 세트예요
+  var ORD = /^(?:첫\s*번째|첫|처음|마지막|막)\s*(?:(한|두|세|네|[1-9])\s*(?=세트|셋트))?(세트|셋트|셋)?(에는|에|엔|는|은|만)?(?=\s|\d|$)\s*/;
   function tokenize(s, raw, today, idx) {
     var T = [], i = 0, L = s.length;
     function prev() { return T[T.length - 1]; }
@@ -422,8 +491,8 @@
       e = u.end;
       var half = u.u === 'kg' ? /^\s*반(?=\s|$|에|으로|\d)/.exec(s.slice(e)) : /^\s*반(?=\s|$|동안|\d|씩)/.exec(s.slice(e));
       if (half && /^(?:kg|h|m|lb)$/.test(u.u)) { n.v += .5; e += half[0].length; }
-      if (u.u === 'x' && u.text === '번째') { e += (/^\s*(?:세트|셋트)?(?:에는|에|는|은)?/.exec(s.slice(e)) || [''])[0].length; push({ t: 'fill', ord: 1 }, st, e); return e; }
-      if (u.u === 's') { var o = /^\s*째(?:에는|에|는|은)?/.exec(s.slice(e)); if (o) { e += o[0].length; push({ t: 'fill', ord: 1 }, st, e); return e; } }
+      if (u.u === 'x' && u.text === '번째') { e += (/^\s*(?:세트|셋트)?(?:에는|에|는|은|만)?/.exec(s.slice(e)) || [''])[0].length; push({ t: 'ord', at: n.v - 1, n: 1, said: 0 }, st, e); return e; }
+      if (u.u === 's') { var o = /^\s*째(?:에는|에|는|은)?/.exec(s.slice(e)); if (o) { e += o[0].length; push({ t: 'ord', at: n.v - 1, n: 1, said: 0 }, st, e); return e; } }
       var pt = PART.exec(s.slice(e)) || /^(?:에다가|에다|으로|로|에|씩)/.exec(s.slice(e));
       p = pt ? pt[0] : '';
       if (pt && !/(?![가-힣])$/.test('') && HAN.test(s[e + p.length] || '') && aliasAt(s, e, idx) && !numAt(s, e + p.length)) p = ''; // '10회이두컬', '60kg로우머신'
@@ -439,6 +508,10 @@
       if ((m = /^(?:rpe|알피이|알피E|rir|속도|경사도?|스피드|레벨|강도|심박수?)(?:는|은)?\s*(?:\d+(?:\.\d+)?|[일이삼사오육칠팔구십]+(?![가-힣]))(?:\s*(?:에서|으로|에|로|도|단계|정도))?(?![가-힣])/.exec(rest))) { push({ t: 'skip' }, i, i + m[0].length); i += m[0].length; continue; }
       if ((m = /^(?:1\s*rm|원\s*알엠|일\s*알엠)(?:은|는|으로)?/.exec(rest))) { push({ t: 'q', v: 1, u: 'r' }, i, i + m[0].length); i += m[0].length; continue; }
       if ((m = /^빈\s*(?:바벨|바|봉)(?:으로|로|에)?(?=\s|\d|$)/.exec(rest))) { push({ t: 'q', v: 20, u: 'kg', empty: 1 }, i, i + m[0].length); i += m[0].length; continue; }
+      if ((m = ORD.exec(rest)) && (m[1] || m[2] || m[3] || DIG.test(rest[m[0].length] || ''))) {
+        var oc = m[1] ? { 한: 1, 두: 2, 세: 3, 네: 4 }[m[1]] || +m[1] : 0;
+        push({ t: 'ord', at: /^[첫처]/.test(m[0]) ? 0 : -1, n: oc || 1, said: oc, only: /만$/.test(m[3] || '') }, i, i + m[0].length); i += m[0].length; continue;
+      }
       if ((m = /^(?:첫|마지막|다음|매|본|각|드[롭랍]|탑|웜업|워밍업|백오프|메인)\s*(?:번째\s*)?(?:세트|셋트)(?:에는|에|는|은|만|마다|로)?(?=\s|\d|$)/.exec(rest))) { push({ t: 'fill', ord: 1 }, i, i + m[0].length); i += m[0].length; continue; }
       if ((m = /^첫\s*번째(?:는|에)?/.exec(rest))) { push({ t: 'fill', ord: 1 }, i, i + m[0].length); i += m[0].length; continue; }
       if ((m = /^(?:무게|중량|웨이트)(?:는|은|를|을)?\s*(?=\d)/.exec(rest))) { push({ t: 'hint', r: 'k' }, i, i + m[0].length); i += m[0].length; continue; }
@@ -659,7 +732,28 @@
       return { kg: k, reps: r, sec: t };
     });
     if (out.length > 20) un = true;
-    return { sets: out, unsure: un || gap, doubt: un, gaps: gaps, setSaid: out.length > 1 || Q.some(function (x) { return x.r === 's'; }), left: left };
+    return { sets: out, unsure: un || gap, doubt: un, gaps: gaps, setSaid: out.length > 1 || Q.some(function (x) { return x.r === 's'; }), left: left, mult: Q.some(function (x) { return x.r === 's' && x.v > 1; }), saidK: Q.some(function (x) { return x.r === 'k'; }) };
+  }
+
+  // 세트 수를 말한 뒤 그중 몇 세트만 다르게 말한 것까지: '60에 10개 4세트 마지막은 6개' = 10 10 10 6
+  function buildAll(seg) {
+    if (!seg.ov) return build(seg);
+    var b = build(seg), whole = function () { return build(Object.assign({}, seg, { q: seg.all })); };
+    if (!b.mult || b.sets.length < 2) return whole();
+    var L = b.sets.length, plan = [], i;
+    for (i = 0; i < seg.ov.length; i++) {
+      var o = seg.ov[i], q = o.q.slice(), r0 = b.sets[0].reps, at = o.at < 0 ? L - o.n : o.at; if (!q.length) { if (o.said) return whole(); continue; }
+      if (at < 0 || at + o.n > L) return whole();
+      if (q.length === 1 && !q[0].u && !q[0].hint) q[0] = Object.assign({}, q[0], { hint: q[0].v <= 30 && !/^(?:에|으?로)/.test(q[0].part || '') && (r0 === null || q[0].v <= 2 * r0) ? 'r' : 'k' }); // '마지막은 6'
+      var x = build(Object.assign({}, seg, { q: q, bodyw: false, unsure: false })); if (x.sets.length !== 1 && x.sets.length !== o.n) return whole();
+      plan.push({ at: at, n: o.n, x: x });
+    }
+    plan.forEach(function (p) {
+      for (var k = 0; k < p.n; k++) { var t = b.sets[p.at + k], f = p.x.sets[k] || p.x.sets[0]; if (p.x.saidK) t.kg = f.kg; if (f.reps !== null || f.sec !== null) { t.reps = f.reps; t.sec = f.sec; } }
+      b.doubt = b.doubt || p.x.doubt; b.left = b.left.concat(p.x.left);
+    });
+    ['reps', 'sec'].forEach(function (k) { if (b.gaps[k] && b.sets.every(function (x) { return x.reps !== null || x.sec !== null; })) delete b.gaps[k]; });
+    b.unsure = b.doubt || !!Object.keys(b.gaps).length; return b;
   }
 
   // ───────────────────────── 본체
@@ -682,23 +776,30 @@
   function parse(text, ctx) {
     ctx = ctx || {};
     var today = ctx.today || localToday(), idx = getIndex(), command = null;
-    var raw = clean(text), s;
+    var raw = clean(labels(clean(text))), s, bare = false;
     var own = ownRoutine(text, ctx.routines); if (own) return { items: [], leftovers: '', command: 'routine', name: own };
     var rt = ROUTINE.exec(raw); if (rt && (rt[1] || '').length <= 24 && !/[,，]|(?:kg|킬로|세트|회)/.test(rt[1] || '')) return { items: [], leftovers: '', command: 'routine', name: (rt[1] || '').replace(ROUTINE_PRE, '').trim() };
-    var us = UNDOS1.exec(raw) || UNDOS2.exec(raw), count = null, um;
-    if (us) { command = 'undoSet'; count = us[1] ? UN[us[1]] || Math.max(1, +us[1]) : 1; raw = raw.slice(0, us.index) + ' ' + raw.slice(us.index + us[0].length); if (!raw.trim()) return { items: [], leftovers: '', command: command, count: count }; }
-    else if (UNDO2.test(raw)) return { items: [], leftovers: '', command: 'undo' };
-    else if ((um = UNDO1.exec(raw))) { command = 'undo'; raw = raw.slice(0, um.index) + ' ' + raw.slice(um.index + um[0].length); }
+    var us = UNDOS1.exec(raw) || (bare = !!UNDOS2.exec(raw), UNDOS2.exec(raw)), count = null, um;
+    if (us) { command = 'undoSet'; count = us[1] ? UN[us[1]] || Math.max(1, +us[1]) : 1; raw = raw.slice(0, us.index) + ' ' + raw.slice(us.index + us[0].length); if (!raw.trim()) return { items: [], leftovers: '', command: command, count: count, bare: bare }; }
+    else if (UNDO2.test(raw)) return { items: [], leftovers: '', command: 'undo', bare: true };
+    else if ((um = UNDO0.exec(raw) && !UNDO1.exec(raw) ? UNDO0.exec(raw) : UNDO1.exec(raw))) { command = 'undo'; raw = raw.slice(0, um.index) + ' ' + raw.slice(um.index + um[0].length); }
     s = canon(lower(raw));
     var T = tokenize(s, raw, today, idx), segs = [], left = [], cur = null, date = null, firstDate = null, dateBad = false;
-    var pend = [], mods = [], i, t, hint = null, total = false, bodyw = false, neg = false;
+    var pend = [], mods = [], i, t, hint = null, total = false, bodyw = false, neg = false, ov = null;
 
-    function open(o) { cur = { id: o.id, raw: o.raw, q: [], date: date, unsure: o.unsure, fuzz: o.fuzz, lead: o.lead }; segs.push(cur); if (dateBad) cur.unsure = cur.odd = true; if (bodyw) { cur.bodyw = true; bodyw = false; } }
+    function open(o) { ov = null; cur = { id: o.id, raw: o.raw, q: [], date: date, unsure: o.unsure, fuzz: o.fuzz, lead: o.lead }; segs.push(cur); if (dateBad) cur.unsure = cur.odd = true; if (bodyw) { cur.bodyw = true; bodyw = false; } }
     function dumpPend() { pend.forEach(function (w) { left.push(w.text); }); pend = []; }
 
     for (i = 0; i < T.length; i++) {
       t = T[i];
+      if (t.t === 'ord') { // 그 세트만 다르게. 정말 그런지는 세트를 다 만든 뒤에 봐요 (buildAll)
+        dumpPend(); var cnt = t.said ? { t: 'q', v: t.said, u: 's', ut: '세트', text: t.text } : null;
+        if (cur) { cur.all = cur.all || cur.q.slice(); cur.ov = cur.ov || []; cur.ov.push(ov = { at: t.at, n: t.n, said: t.said, only: t.only, q: [], reps: 0 }); if (cnt) cur.all.push(cnt); }
+        else if (cnt) T.splice(i + 1, 0, cnt);
+        continue;
+      }
       if (t.t === 'fill') {
+        if (ov && /^나머지/.test(t.w || '')) ov = null;
         if (t.total || /^(?:총|도합|합쳐서|전부|모두)$/.test(t.w || '')) total = true;
         if (/^(?:맨몸|맨몸으로)$/.test(t.w || '')) bodyw = true;
         if (/^(?:보조|어시스트|어시|밴드|도움)$/.test(t.w || '')) left.push(t.text);
@@ -711,7 +812,7 @@
         dumpPend();
         if (t.date === false) { left.push(t.text); dateBad = true; segs.forEach(function () {}); }
         else { date = t.date; dateBad = false; if (firstDate === null) firstDate = { date: t.date, at: segs.length }; }
-        cur = null; neg = false; continue;
+        cur = null; ov = null; neg = false; continue;
       }
       if (t.t === 'word') {
         if (/^맨몸(?:으로|에|은)?$/.test(t.w)) { if (cur && !cur.q.length) cur.bodyw = true; else bodyw = true; continue; }
@@ -745,14 +846,25 @@
       }
       if (!cur) open({ id: ctx.lastEx && DATA.byId(ctx.lastEx) ? ctx.lastEx : null, raw: '', lead: true });
       if (neg) { // '60 아니 70킬로'
-        for (var z = cur.q.length - 1; z >= 0; z--) if (cur.q[z].u === t.u || !t.u || !cur.q[z].u) { cur.q.splice(z, 1); cur.unsure = cur.odd = true; break; }
+        var nq = ov && ov.q.length ? ov.q : cur.q;
+        for (var z = nq.length - 1; z >= 0; z--) if (nq[z].u === t.u || !t.u || !nq[z].u) { if (cur.all) cur.all = cur.all.filter(function (y) { return y !== nq[z]; }); if (nq === (ov && ov.q) && nq[z].u !== 'kg') ov.reps = Math.max(0, ov.reps - 1); nq.splice(z, 1); cur.unsure = cur.odd = true; break; }
         neg = false;
       }
       if (bodyw && !cur.q.length) { cur.bodyw = true; bodyw = false; }
       t.hint = hint; hint = null; t.total = total; total = false;
-      cur.q.push(t);
+      if (cur.all) cur.all.push(t);
+      if (ov) {
+        var main = build(cur), full = ov.reps >= ov.n, many = t.u === 's' && t.v > 1;
+        if (many && !main.mult) { ov = null; } // '10개 마지막은 6개 총 4세트'
+        else if (full && t.u !== 's' && (main.mult ? !!cur.id : ov.only)) { // 그 세트 말이 끝나고 다음 무리가 시작됨
+          if (main.mult) { cur.all.pop(); open({ id: cur.id, raw: '' }); } else ov = null;
+        }
+      }
+      if (ov) { ov.q.push(t); if (!/^(?:kg|lb|s|x)$/.test(t.u || '') && !(t.u === null && /^(?:에|으?로)/.test(t.part || '')) && t.hint !== 'k') ov.reps++; }
+      else cur.q.push(t);
     }
     dumpPend();
+    segs.forEach(function (g) { if (g.ov && !g.q.length) { g.q = g.all; delete g.ov; } });
 
     // '60킬로로 10회 벤치' — 숫자를 먼저 말하고 운동을 나중에 말함
     var n = segs.length;
@@ -782,8 +894,8 @@
     var items = merged.map(function (g) {
       var sets = [], un = false, dbt = false, gaps = {}, ss = false, fuzz = false, rest = false;
       g.parts.forEach(function (p) {
-        var b = build(p);
-        sets = sets.concat(b.sets); un = un || b.unsure; dbt = dbt || b.doubt; if (p.fuzz) { fuzz = true; rest = rest || build(Object.assign({}, p, { unsure: !!p.odd })).doubt; } else rest = rest || b.doubt; ss = ss || b.setSaid; for (var gk in b.gaps) gaps[gk] = true; left = left.concat(b.left);
+        var b = buildAll(p);
+        sets = sets.concat(b.sets); un = un || b.unsure; dbt = dbt || b.doubt; if (p.fuzz) { fuzz = true; rest = rest || buildAll(Object.assign({}, p, { unsure: !!p.odd })).doubt; } else rest = rest || b.doubt; ss = ss || b.setSaid; for (var gk in b.gaps) gaps[gk] = true; left = left.concat(b.left);
       });
       if (g.date > today || /(?:^|\s)(?:내일|모레)/.test(raw)) un = dbt = rest = true;
       return { ex: g.id, rawName: g.raw || (g.id ? DATA.byId(g.id).name : ''), sets: sets, date: g.date, dateSaid: g.said, unsure: un,
@@ -796,7 +908,7 @@
     }
     // '벤치 취소해줘'
     if (!command && new RegExp(CANCEL).test(s) && items.every(function (it) { return it.ex && it.sets.every(function (x) { return x.reps === null && x.sec === null && !x.kg; }); }) && (!items.length || (items.length === 1 && items[0].ex === ctx.lastEx))) {
-      return { items: [], leftovers: '', command: 'undo' };
+      return { items: [], leftovers: '', command: 'undo', bare: true };
     }
     var out = { items: items, leftovers: left.filter(Boolean).join(' '), command: command };
     if (count !== null) out.count = count;
@@ -837,7 +949,7 @@
   }
   // 별칭과 똑같은 이름이면 그 운동 id
   function known(name) { return getIndex().map[key(name)] || null; }
-  var api = { parse: parse, number: number, known: known, guess: guess, near: near, opens: opens, jamo: jamo, dist: dist };
+  var api = { labels: labels, labelEnd: labelEnd, cancelled: cancelled, parse: parse, number: number, known: known, guess: guess, near: near, opens: opens, jamo: jamo, dist: dist };
   root.GymParser = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
