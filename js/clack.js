@@ -70,7 +70,9 @@ function drop(kg, up, t0 = performance.now()) {
   if (!ready(up ? 'kung' : 'A')) { if (on() && ac && bufs.kung && ac.state !== 'running' && performance.now() - t0 < 250) setTimeout(() => drop(kg, up, t0), 30); return null; }
   hush(); const p = plan(kg, Math.random(), up ? BIG : SLIDE); api.log.push([up ? 'kung' : 'off', Math.round(performance.now()), kg]); return play(pick(p.i), 0, p.speed, p.gain * (up ? 1 : .55));
 }
+/* 바벨이 떠나고 앉는 소리(snatch.js): ms 뒤에, g 크기로. kind = hit 꽂힘·부딪힘 | slide 쇠 빠짐 | kung 큰 쿵 */
+function at(kind, kg, ms = 0, g = 1) { const big = kind === 'kung'; if (!ready(big ? 'kung' : 'A')) return null; const p = plan(kg, Math.random(), big ? BIG : kind === 'slide' ? SLIDE : HIT); api.log.push([kind, Math.round(performance.now() + ms), kg]); return play(pick(p.i), ms, p.speed, p.gain * g); }
 function init(f) { on = f || on; if (on()) load(); for (const k of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(k, wake, { capture: true, passive: true }); document.addEventListener('visibilitychange', () => { if (document.hidden) sleep(); }); }
-const api = { init, hit, slide, done, step, drop, load, MAP, plan, rate, soft, gate, ANCHOR, KINDS, get loaded() { return full(); }, get state() { return ac ? ac.state : 'none'; }, get voices() { return live.length; }, log: { a: [], push(x) { this.a.push(x); if (this.a.length > 60) this.a.shift(); } } };
+const api = { init, at, hit, slide, done, step, drop, load, MAP, plan, rate, soft, gate, ANCHOR, KINDS, get loaded() { return full(); }, get state() { return ac ? ac.state : 'none'; }, get voices() { return live.length; }, log: { a: [], push(x) { this.a.push(x); if (this.a.length > 60) this.a.shift(); } } };
 if (typeof window !== 'undefined') window.GymClack = api; if (typeof module !== 'undefined') module.exports = api;
 })();
