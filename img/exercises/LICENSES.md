@@ -1,6 +1,6 @@
 # 운동 그림 출처와 라이선스
 
-앱에 넣은 그림: 운동 109개. 이 폴더의 그림은 모두 CC BY-SA 4.0이에요. 앱 코드에는 이 조건이 걸리지 않아요.
+앱에 넣은 그림: 운동 119개. 이 폴더의 그림은 모두 CC BY-SA 4.0이에요. 앱 코드에는 이 조건이 걸리지 않아요.
 
 앱의 설정 → 그림 출처에 적은 문구:
 
@@ -137,3 +137,13 @@
 | 천국의 계단 | stairmaster | 맞음 | https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/stair-climber/frame-1.svg | Bryl Lim | CC BY-SA 4.0 |
 | 일립티컬 | elliptical | 맞음 | https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/elliptical/frame-1.svg | Bryl Lim | CC BY-SA 4.0 |
 | 로잉머신 | rowing | 맞음 | https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/rowing/frame-3.svg , https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/rowing/frame-1.svg | Bryl Lim | CC BY-SA 4.0 |
+| 디클라인 덤벨프레스 | decline_db_press | 맞음 | https://github.com/everkinetic/data/blob/main/dist/svg/0052-relaxation.svg , https://github.com/everkinetic/data/blob/main/dist/svg/0052-tension.svg | Everkinetic | CC BY-SA 4.0 |
+| 스파이더컬 | spider_curl | 맞음 | https://github.com/everkinetic/data/blob/main/dist/svg/0245-relaxation.svg , https://github.com/everkinetic/data/blob/main/dist/svg/0245-tension.svg | Everkinetic | CC BY-SA 4.0 |
+| 원암 케이블 푸쉬다운 | one_arm_pushdown | 맞음 | https://github.com/everkinetic/data/blob/main/dist/svg/0166-relaxation.svg , https://github.com/everkinetic/data/blob/main/dist/svg/0166-tension.svg | Everkinetic | CC BY-SA 4.0 |
+| 시티드 레그컬 | seated_leg_curl | 맞음 | https://github.com/everkinetic/data/blob/main/dist/svg/0119-relaxation.svg , https://github.com/everkinetic/data/blob/main/dist/svg/0119-tension.svg | Everkinetic | CC BY-SA 4.0 |
+| 시시 스쿼트 | sissy_squat | 맞음 | https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/sissy-squat/frame-3.svg , https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/sissy-squat/frame-1.svg | Bryl Lim | CC BY-SA 4.0 |
+| 벨트 스쿼트 | belt_squat | 맞음 | https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/belt-squat/frame-1.svg , https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/belt-squat/frame-3.svg | Bryl Lim | CC BY-SA 4.0 |
+| 스모 스쿼트 | sumo_squat | 맞음 | https://github.com/everkinetic/data/blob/main/dist/svg/0152-tension.svg , https://github.com/everkinetic/data/blob/main/dist/svg/0152-relaxation.svg | Everkinetic | CC BY-SA 4.0 |
+| 원레그 데드리프트 | single_leg_rdl | 맞음 | https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/single-leg-romanian-deadlift/frame-3.svg , https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/single-leg-romanian-deadlift/frame-1.svg | Bryl Lim | CC BY-SA 4.0 |
+| 레그프레스 카프레이즈 | leg_press_calf_raise | 맞음 | https://github.com/everkinetic/data/blob/main/dist/svg/0273-relaxation.svg , https://github.com/everkinetic/data/blob/main/dist/svg/0273-tension.svg | Everkinetic | CC BY-SA 4.0 |
+| 드래곤 플래그 | dragon_flag | 맞음 | https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/dragon-flag/frame-3.svg , https://github.com/bryllim/workout-guide/blob/main/packages/workout-guide/assets/dragon-flag/frame-1.svg | Bryl Lim | CC BY-SA 4.0 |

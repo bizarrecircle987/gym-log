@@ -8,7 +8,7 @@ function plate() {
   return '<svg class="plate" viewBox="0 0 300 300" aria-hidden="true"><defs><path id="arc" d="M54 150A96 96 0 0 1 246 150"/></defs>' +
     '<circle cx="150" cy="150" r="148" class="lo"/><circle cx="150" cy="148.5" r="146" class="ir"/><circle cx="150" cy="150" r="130" class="lo"/><circle cx="150" cy="151.5" r="129" class="ir"/>' +
     '<circle cx="150" cy="150" r="71" class="lo"/><circle cx="150" cy="148.5" r="70" class="ir"/><path d="' + notches() + '" class="nk"/><circle cx="150" cy="150" r="53" class="hub"/>' +
-    '<g class="say">' + arc('cast sh', '말로 적기') + arc('cast', '말로 적기') + '</g><g class="hear">' + arc('cast sh', '듣고 있어요') + arc('cast', '듣고 있어요') + '</g><g class="again">' + arc('cast', '다시 말하기') + '</g>' +
+    '<g class="say">' + arc('cast sh', '말로 적기') + arc('cast', '말로 적기') + '</g><g class="hear">' + arc('cast sh', '그만 듣기') + arc('cast', '그만 듣기') + '</g><g class="again">' + arc('cast', '다시 말하기') + '</g>' +
     '<g transform="translate(150 146) scale(1.15)" class="mic">' + MIC + '</g><rect class="stop" x="132" y="132" width="36" height="36"/></svg>';
 }
 window.GymArt = { plate: plate };
