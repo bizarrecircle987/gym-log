@@ -177,7 +177,7 @@ const onDate = ds => { const a = [...new Set(ds)]; return a.length > 1 ? '여러
 const what = a => { const n = [...new Set(a.map(s => exName(s.ex)))]; return a.length === 1 ? `${n[0]} ${setText(a[0])}` : `${n[0]}${n.length > 1 ? ` 외 ${n.length - 1}종목` : ''} ${a.length}세트`; };
 function undoLast(ids = lastBatch()) { // 말로 한 '방금 거 지워줘'. 무엇이 지워지는지 보고 한 번 더 눌러야 지워요
   const a = ids.map(thing).filter(Boolean); if (!a.length) return toast('지울 기록이 없어요');
-  confirmSheet('지울까요?', `${onDate(a.map(s => s.date))}${what(a)}`, '지우기', () => { dropSlots(a.filter(x => x.plan).map(x => x.k)); removeIds(a.filter(x => !x.plan).map(x => x.id)); });
+  confirmSheet('지울까요?', `${onDate(a.map(s => s.date))}${what(a)}`, '지우기', () => { const ids = a.filter(x => !x.plan).map(x => x.id); dropSlots(a.filter(x => x.plan).map(x => x.k)); keepEx(ids); removeIds(ids); });
 }
 
 // ── 온라인 사본
@@ -394,12 +394,14 @@ const tipUsed = () => { tipSeen = true; try { localStorage.setItem('gym.tip', '1
 
 /* 할 운동(예정). 넣은 것은 한 것이 아니에요: 말한 세트도 루틴도 여기 먼저 들어오고, 원판을 눌러 끝낸 세트만 기록(S.sets)이 돼요.
    {date, name, items:[{ex, sets:[{kg,reps,sec,id,k,own}]}]}  id = 그 칸을 채운 기록, k = 칸 이름표, own = 루틴이 아니라 직접 넣은 것
+   세트를 다 뺀 운동은 {ex, sets:[], last:{kg,reps,sec}, ts?}로 남아요: 이름과 무게와 맨 봉. 오늘만, 어디에서도 세지 않고, 옛 버전은 그냥 지나쳐요. ts = 예정에 없던 운동의 차례.
    날이 바뀌면 안 한 것만 LATE로 옮겨 이레 동안 물어봐요. 그동안에도 어디에서도 세지 않아요. */
 let plan = null, planDemo = null, late = [];
 const KEEPD = 7;
 function cleanPlan(o) {
   const r = o && okDate(o.date) && cleanRoutine({ id: 'r_plan', name: String(o.name || '') || '-', items: o.items }); if (!r) return null;
-  const items = (Array.isArray(o.items) ? o.items : []).slice(0, 80).filter(i => i && typeof i.ex === 'string' && i.ex && i.ex.length <= 64).map(i => ({ ex: i.ex, sets: (Array.isArray(i.sets) ? i.sets : []).slice(0, 60).map(x => { const c = cleanRoutine({ id: 'r_x', name: '-', items: [{ ex: i.ex, sets: [x] }] })?.items[0]?.sets[0]; return c && { ...c, id: typeof x.id === 'string' ? x.id : null, k: typeof x.k === 'string' && /^p_[\w-]{1,60}$/.test(x.k) ? x.k : rid('p_'), ...(x.own === true && { own: true }) }; }).filter(Boolean) })).filter(i => i.sets.length);
+  const one = (ex, x) => cleanRoutine({ id: 'r_x', name: '-', items: [{ ex, sets: [x] }] })?.items[0]?.sets[0], now = o.date === today();
+  const items = (Array.isArray(o.items) ? o.items : []).slice(0, 80).filter(i => i && typeof i.ex === 'string' && i.ex && i.ex.length <= 64).map(i => ({ ex: i.ex, sets: (Array.isArray(i.sets) ? i.sets : []).slice(0, 60).map(x => { const c = one(i.ex, x); return c && { ...c, id: typeof x.id === 'string' ? x.id : null, k: typeof x.k === 'string' && /^p_[\w-]{1,60}$/.test(x.k) ? x.k : rid('p_'), ...(x.own === true && { own: true }) }; }).filter(Boolean), ...(now && i.last && one(i.ex, i.last) && { last: one(i.ex, i.last) }), ...(now && num(i.ts, 1, 1e14) && { ts: i.ts }) })).filter(i => i.sets.length || i.last);
   return { date: o.date, name: typeof o.name === 'string' ? o.name.trim().slice(0, 40) : '', items, ...(num(o.t, 1, 1e14) && { t: o.t }) };
 }
 const readKey = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -409,7 +411,18 @@ function setPlan(p) { if (p && !p.items.length) p = null; if (demo) { planDemo =
 function setLate(a) { late = a; try { a.length ? localStorage.setItem(LATE, JSON.stringify(a)) : localStorage.removeItem(LATE); } catch { } }
 const done = x => !!(x.id && setById(x.id));
 const openSlots = p => p ? p.items.flatMap((it, a) => it.sets.map((x, b) => ({ x, a, b, ex: it.ex }))).filter(o => !done(o.x)) : [];
-const leftOver = p => ({ ...p, items: p.items.map(i => ({ ex: i.ex, sets: i.sets.filter(x => !(x.id && real.sets.some(s => s.id === x.id))) })).filter(i => i.sets.length) }); // 안 한 것만
+const leftOver = p => ({ ...p, items: p.items.map(i => ({ ex: i.ex, sets: i.sets.filter(x => !(x.id && real.sets.some(s => s.id === x.id))), ...(p.date === today() && i.last && !i.sets.length && !real.sets.some(s => s.date === p.date && s.ex === i.ex) && { last: i.last, ...(i.ts && { ts: i.ts }) }) })).filter(i => i.sets.length || i.last) }); // 안 한 것만. 빈 운동은 오늘 것만
+/* 세트를 다 빼도 운동은 남아요. 기록을 지우기 바로 전에 불러요. drop: 그 세트가 채운 칸도 함께 빼기. 지난 날의 빈 운동은 보고 있는 동안만(ghosts) */
+const ghosts = new Map();
+function keepEx(ids, drop) {
+  const t = today(), a = ids.map(setById).filter(Boolean), p = getPlan() || { date: t, name: '', items: [] };
+  for (const s of a) {
+    const more = S.sets.some(q => q.date === s.date && q.ex === s.ex && !ids.includes(q.id)); if (s.date !== t) { if (!more && s.date === day) ghosts.set(s.ex, { last: shape(s), ts: s.ts }); continue; }
+    let it = p.items.find(i => i.ex === s.ex); if (drop && it) it.sets = it.sets.filter(x => x.id !== s.id);
+    if (!more && !it?.sets.length) { if (!it) p.items.push(it = { ex: s.ex, sets: [], ts: s.ts }); it.last = shape(s); }
+  }
+  p.items = p.items.filter(i => i.sets.length || i.last); setPlan(p);
+}
 function retire() { // 지난 날의 예정은 따로 두고, 이레가 지나면 치워요
   const t = today(); let a = late.filter(p => p.date < t && p.date >= shift(t, -KEEPD));
   if (plan && plan.date !== t) { const o = leftOver(plan); if (o.items.length && o.date < t && o.date >= shift(t, -KEEPD)) a = [...a.filter(p => p.date !== o.date), o]; plan = null; try { localStorage.removeItem(PLAN); } catch { } }
@@ -418,16 +431,18 @@ function retire() { // 지난 날의 예정은 따로 두고, 이레가 지나�
 const slotByKey = k => { const o = openSlots(getPlan()).find(o => o.x.k === k); return o ? { ...o.x, ex: o.ex, date: today(), plan: true } : null; };
 function addPlan(list, stay) { // [{ex,kg,reps,sec}] → 오늘 할 운동에 넣기. stay: 손가락 밑의 화면을 밀지 않게 안내 줄은 그대로
   const p = getPlan() || { date: today(), name: '', items: [] }, ks = [];
-  for (const x of list) { let it = p.items.find(i => i.ex === x.ex); if (!it) p.items.push(it = { ex: x.ex, sets: [] }); const k = rid('p_'); it.sets.push({ kg: x.kg || 0, reps: x.reps, sec: x.sec, id: null, k, own: true }); ks.push(k); }
+  for (const x of list) { let it = p.items.find(i => i.ex === x.ex); if (!it) p.items.push(it = { ex: x.ex, sets: [] }); const k = rid('p_'); it.sets.push({ kg: x.kg || 0, reps: x.reps, sec: x.sec, id: null, k, own: true }); delete it.last; ks.push(k); }
   setPlan(p); if (ks.length) { if (!demo) pull(); S.batches = [...S.batches, ks].slice(-20); if (!demo) { stamp('batches'); persist(); } } if (!stay) dayFresh = true; render(); return ks;
 }
-function dropSlots(ks) {
-  const p = getPlan(); if (!p || !ks.length) return; p.items.forEach(i => { i.sets = i.sets.filter(x => !ks.includes(x.k)); }); p.items = p.items.filter(i => i.sets.length); setPlan(p); render();
+function dropSlots(ks, gone) { // gone: 비게 된 운동까지 (예정 치우기, 잘못 들은 것 바꾸기). 아니면 맨 봉으로 남아요
+  const p = getPlan(); if (!p || !ks.length) return;
+  p.items.forEach(i => { const x = i.sets.filter(x => ks.includes(x.k)).pop(); if (!x) return; i.sets = i.sets.filter(x => !ks.includes(x.k)); if (!gone && !i.sets.length && !S.sets.some(s => s.date === p.date && s.ex === i.ex)) i.last = shape(x); });
+  p.items = p.items.filter(i => i.sets.length || i.last); setPlan(p); render();
 }
 /* 넣기의 한 길: 지난 날의 것과 이미 한 것은 기록으로, 나머지는 할 운동으로 */
 function enter(list, did) {
   const t = today(), rec = list.filter(x => did || x.date !== t), todo = did ? [] : list.filter(x => x.date === t), was = iron.keys(), here = list.find(x => x.date === day), want = here && !openSlots(day === t ? getPlan() : null).some(o => o.ex === bigOf(day)) && here.ex;
-  const ids = rec.length ? addSets(rec) : [], ks = todo.length ? addPlan(todo) : []; if (want && bigOf(day) !== want) { setBig(want); if (tab === 'log') renderDay(); } iron.land([...ids, ...ks], was); return { ids, ks };
+  const ids = rec.length ? addSets(rec) : [], ks = todo.length ? addPlan(todo) : []; if (want && bigOf(day) !== want) { setBig(want, day, folded()); if (tab === 'log') renderDay(); } iron.land([...ids, ...ks], was); return { ids, ks };
 }
 /* 넣은 것은 화면에 바로 보여요. 저장하지 못했을 때만 알려요 */
 function entered(r) {
@@ -475,14 +490,14 @@ const plateNum = x => { if (x.sec == null) return `<b class="nu">${x.reps}</b>`;
    원판은 무게만큼 크고, 숫자는 횟수, 무게는 바뀌는 곳 아래에. 예정도 한 것도 속이 찬 쇠, 한 것에는 띠를 칠해요: <html data-band> = 설정의 띠 색 (boot.js, css).
    손짓은 큰 것에만. rows = 지금 화면의 운동들 (손짓이 읽어요) */
 const rows = new Map(), bk = (d, ex) => `${d}|${ex}`;
-/* 무엇이 큰가: 날마다 하나. {날짜: 운동 | '' 모두 한 줄}. 휴대폰에만, 요즘 열흘 것만 */
+/* 무엇이 큰가: 날마다 하나. {날짜: 운동 | '' 모두 한 줄 | '-운동' 직접 접어 둠: 할 차례는 그 운동이지만 아무것도 저절로 안 열려요}. 휴대폰에만, 요즘 열흘 것만 */
 const BIG = 'gym.big'; let focus = {}, focusDemo = {}, hopT = 0;
-const bigOf = (d = today()) => (demo ? focusDemo : focus)[d];
+const bigRaw = d => (demo ? focusDemo : focus)[d], folded = (d = day) => bigRaw(d)?.[0] === '-', bigOf = (d = today()) => bigRaw(d)?.replace(/^-/, '');
 function keepBig(ex, d) { if (demo) return; const o = { ...focus, [d]: ex }; if (ex == null) delete o[d]; const k = Object.keys(o).sort().slice(-10); try { localStorage.setItem(BIG, JSON.stringify(Object.fromEntries(k.map(x => [x, o[x]])))); } catch { } }
-function setBig(ex, d = day) { const o = demo ? focusDemo : focus; if (ex == null) delete o[d]; else o[d] = ex; keepBig(ex, d); }
-function loadBig() { const o = readKey(BIG); focus = {}; if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (okDate(k) && typeof v === 'string' && v.length <= 64) focus[k] = v; }
+function setBig(ex, d = day, fold) { if (fold) ex = '-' + (ex || ''); const o = demo ? focusDemo : focus; if (ex == null) delete o[d]; else o[d] = ex; keepBig(ex, d); }
+function loadBig() { const o = readKey(BIG); focus = {}; if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) if (okDate(k) && typeof v === 'string' && v.length <= 65) focus[k] = v; }
 function pickBig(l, todo) { // l: 이 날의 운동들. 하나뿐이면 언제나 크게
-  const k = bigOf(day), v = l.length === 1 ? l[0] : k && l.includes(k) ? k : todo.length ? nextSlot().ex : ''; if (v !== k) setBig(v); return v;
+  const k = bigOf(day), f = folded(), v = l.length === 1 ? l[0] : k && l.includes(k) ? k : todo.length ? nextSlot().ex : ''; if (v !== k) setBig(v, day, f); return f ? '' : v;
 }
 const box = $('#logscroll'), rectOf = e => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; };
 const LATE1 = [{ opacity: 0 }, { opacity: 0, offset: .4 }, { opacity: 1 }], PARTS = '.exn h2,.mn', KGS = '.kg,.mk', DOTS = '.st[data-key],.pips i', fsOf = e => parseFloat(getComputedStyle(e.querySelector('.nu,.bw') || e).fontSize);
@@ -492,7 +507,7 @@ function morph(was) {
   const o = { duration: 300, easing: 'cubic-bezier(.3,.85,.25,1)' };
   $$('#day .ex').forEach(x => {
     const a = was.get(x.dataset.ex), min = x.classList.contains('min'); if (!a) return x.animate([{ opacity: 0 }, { opacity: 1 }], o);
-    if (a.min === min) { const d = a.at.y - rectOf(x).y; if (Math.abs(d) > .5) x.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], o); return; }
+    if (a.min === min && !(min && Math.abs(a.at.h - rectOf(x).h) > 1)) { const d = a.at.y - rectOf(x).y; if (Math.abs(d) > .5) x.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], o); return; }
     const n = x.querySelector(PARTS), k = x.querySelector(KGS), N = rectOf(n), Q = rectOf(k);
     n.animate([{ transformOrigin: '0 0', transform: `translate(${a.n.x - N.x}px,${a.n.y - N.y}px) scale(${a.n.f / fsOf(n)})` }, { transformOrigin: '0 0', transform: 'none' }], o);
     k.animate([{ transformOrigin: '100% 0', transform: `translate(${a.k.r - Q.r}px,${a.k.y - Q.y}px) scale(${a.k.f / fsOf(k)})` }, { transformOrigin: '100% 0', transform: 'none' }], o);
@@ -501,31 +516,32 @@ function morph(was) {
   });
 }
 /* 다른 운동을 크게. 누른 줄은 손가락 밑에 그대로 있고, 다 보일 만큼만 움직여요. auto: 저절로 넘어갈 때는 보던 자리를 지켜요 */
-function openBig(ex, auto) {
-  clearTimeout(hopT); const from = bigOf(day); if (from === ex) return; setBig(ex); openAt = performance.now(); openBy = !!auto;
+function openBig(ex, auto, fold, key) { // fold: 그 운동을 한 줄로 접기. 그 줄이 있던 자리에 남아요
+  clearTimeout(hopT); const from = folded() ? '' : bigOf(day); if (from === ex && !fold) return; setBig(ex, day, fold); openAt = performance.now();
   renderDay(was => {
     const v = rectOf(box), top = v.y + 8, end = v.y + v.h - 8, el = ex && $$('#day .ex').find(x => x.dataset.ex === ex), seen = a => a && a.at.y + a.at.h > v.y && a.at.y < v.y + v.h;
     if (el && (!auto || seen(was.get(from)))) { const r = rectOf(el); let y = auto ? r.y : was.get(ex)?.at.y ?? r.y; y = Math.max(top, Math.min(y, end - r.h)); box.scrollTop += r.y - y; }
     else { const x = $$('#day .ex').find(x => x.dataset.ex !== ex && seen(was.get(x.dataset.ex))); if (x) box.scrollTop += rectOf(x).y - was.get(x.dataset.ex).at.y; }
+    if (fold) { const z = $$('#day .ex').pop(); if (rectOf(z).y + rectOf(z).h + box.scrollTop <= v.y + v.h) box.scrollTop = 0; } // 접어서 다 들어오면 하루를 처음부터
   });
-  cycle();
+  cycle(); if (key) $$('#day .ex').find(x => x.dataset.ex === ex)?.querySelector('[data-big],.fold')?.focus({ preventScroll: true }); // 자판으로 눌렀으면 초점도 그 자리에
 }
 /* 화면을 새로 열 때와 세트 끝을 누를 때만: 큰 운동이 잘려 있으면 다 보이게 */
-function seeBig(soft) { const el = $('#day .ex.big'); if (!el) return; const r = rectOf(el), v = rectOf(box); const d = r.y + r.h > v.y + v.h - 8 ? Math.min(r.y + r.h - v.y - v.h + 8, r.y - v.y - 8) : r.y < v.y ? r.y - v.y - 8 : 0; if (d) box.scrollBy({ top: d, behavior: soft && !calm() ? 'smooth' : 'instant' }); }
+function seeBig(soft, ex = bigOf(day)) { const el = $('#day .ex.big') || folded() && $$('#day .ex').find(x => x.dataset.ex === ex); if (!el) return; const r = rectOf(el), v = rectOf(box); const d = r.y + r.h > v.y + v.h - 8 ? Math.min(r.y + r.h - v.y - v.h + 8, r.y - v.y - 8) : r.y < v.y ? r.y - v.y - 8 : 0; if (d) box.scrollBy({ top: d, behavior: soft && !calm() ? 'smooth' : 'instant' }); }
 /* 큰 운동의 세트를 다 하면: 띠가 칠해진 것을 보고 나서(쉬기가 시작될 때) 다음 운동이 커져요. 다 끝났으면 모두 한 줄로.
    손가락이 닿아 있거나 화면이 넘어가는 중이거나 창이 떠 있으면 기다려요. 새로고침해도 다음 것이 커요 */
 const REST1 = 1100; let fingers = 0, stirAt = -1e9;
 /* 막 바뀐 화면(400ms)에 닿은 손가락은 바뀌기 전 것을 누르려던 거예요: 원판·무게·세트 끝에 안 들어요. 저절로 바뀌었으면 줄도 안 열려요 */
-let openAt = -1e9, openBy = false, early = false, earlyHop = false;
-addEventListener('pointerdown', () => { early = performance.now() - openAt < 400; earlyHop = early && openBy; }, true);
+let openAt = -1e9, early = false;
+addEventListener('pointerdown', () => { early = performance.now() - openAt < 400; }, true);
 ['touchstart', 'touchend', 'touchcancel'].forEach(t => addEventListener(t, e => { fingers = e.touches.length; stirAt = performance.now(); }, { capture: true, passive: true }));
 ['pointerdown', 'pointerup', 'pointercancel'].forEach(t => addEventListener(t, e => { if (e.pointerType === 'mouse') { fingers = +(t === 'pointerdown'); stirAt = performance.now(); } }, true));
 box.addEventListener('scroll', () => { stirAt = performance.now(); }, { passive: true });
 function hopSoon(ms = REST1) {
   clearTimeout(hopT); const t = today(), ex = bigOf(t), todo = openSlots(getPlan()); if (!ex || todo.some(o => o.ex === ex)) return;
-  const to = nextSlot()?.ex || ''; keepBig(to, t);
+  const to = nextSlot()?.ex || ''; if (folded(t)) { setBig(to, t, true); openAt = performance.now(); return cycle(); } /* 접어 두었으면 차례만 넘어가요 */ keepBig(to, t);
   hopT = setTimeout(() => {
-    if (t !== today() || bigOf(t) !== ex) return; if (openSlots(getPlan()).some(o => o.ex === ex)) return keepBig(ex, t);
+    if (t !== today() || bigOf(t) !== ex || folded(t)) return; if (openSlots(getPlan()).some(o => o.ex === ex) || !S.sets.some(s => s.date === t && s.ex === ex)) return keepBig(ex, t);
     if (fingers || performance.now() - stirAt < 500 || document.querySelector('dialog[open]')) return hopSoon(300);
     const n = nextSlot()?.ex || ''; if (tab === 'log' && day === t) openBig(n, true); else { setBig(n, t); cycle(); }
   }, ms);
@@ -540,20 +556,20 @@ const plateVars = q => `--x:${q.x}px;--w:${q.w}px;--h:${q.h}px;--fs:${q.fs}px`;
 const labelHtml = b => b.labels.map(l => `<span${l.row ? ' class="r2"' : ''} style="left:${l.x}px">${esc(l.t)}</span>`).join('');
 const PERB = 8, layRow = (r, sets) => B.lay(sets, { W: box.clientWidth, ref: r.ref, name: x => kgName(r.e, x), big: r.bh });
 /* 큰 봉의 키: 다른 줄들이 쓰고 남은 자리만큼. 자판이나 안내 줄 때문에 바뀌지 않게 가장 컸던 화면으로 재요 */
-let tall = [0, 0]; const bhOf = (n, sets) => { if (tall[0] !== innerWidth) tall = [innerWidth, 0]; tall[1] = Math.max(tall[1], innerHeight); const free = tall[1] - 176 - 136 - (n - 1) * 57 - 152, b = Math.ceil(sets / PERB); return Math.round(b > 1 ? Math.max(120, Math.min(200, free / b)) : Math.max(156, Math.min(224, free))); };
+let tall = [0, 0]; const roomOf = () => { if (tall[0] !== innerWidth) tall = [innerWidth, 0]; return (tall[1] = Math.max(tall[1], innerHeight)) - 176 - 136; }, bhOf = (n, sets) => { const free = roomOf() - (n - 1) * 57 - 200, b = Math.ceil(sets / PERB); return Math.round(b > 1 ? Math.max(120, Math.min(200, free / b)) : Math.max(156, Math.min(224, free))); };
 const headKg = (e, x) => x.sec != null && !x.kg ? unit(...short(x.sec)) : kgHtml(e, x.kg, x.sec != null); // 시간만 재는 운동은 시간이 가장 큰 글자
-function exHtml(ex, ss, todo, isBig, n) { // ss: 한 세트, todo: 아직 안 한 칸, n: 이 날의 운동 수
+function exHtml(ex, ss, todo, last, isBig, n, nx) { // ss: 한 세트, todo: 아직 안 한 칸, last: 세트를 다 뺀 운동의 무게와 횟수, n: 이 날의 운동 수, nx: 접어 두었을 때 다음 칸
   const e = D.byId(ex), name = exName(ex), slot = {}; if (ss.length) for (const i of (day === today() && getPlan()?.items) || []) for (const x of i.sets) if (x.id) slot[x.id] = x.k;
-  const qs = [...ss.map(s => ({ s, x: s, key: slot[s.id] || s.id })), ...todo.map(o => ({ o, x: o.x, key: o.x.k }))], x0 = todo[0]?.x || ss[ss.length - 1];
-  const r = { ex, e, qs, last: shape(qs[qs.length - 1].x), ref: refKg(ex, qs[0].x), bh: bhOf(n, qs.length) }; rows.set(ex, r); const w = headKg(e, x0), wt = `${kgName(e, x0)}${x0.kg ? 'kg' : ''}`;
-  if (!isBig) { const all = qs.length, per = Math.ceil(all / Math.ceil(all / 15)), pips = []; for (let i = 0; i < all; i += per) pips.push(`<span>${qs.slice(i, i + per).map(q => `<i data-pip="${q.key}"${q.s ? ` data-id="${q.s.id}" class="on"` : ''}></i>`).join('')}</span>`);
-    return `<section class="ex min${todo.length ? ' todo' : ''}" data-ex="${esc(ex)}"><button data-big="${esc(ex)}" aria-expanded="false" aria-label="${esc(name)}, ${esc(x0.sec != null && !x0.kg ? secf(x0.sec) : wt)}, ${all}세트 중 ${ss.length}세트 했어요. 누르면 크게 봐요"><b class="mn">${esc(name)}</b><span class="pips${all > 15 ? ' two' : ''}" style="--n:${per}">${pips.join('')}</span><span class="mk">${w}</span></button></section>`; }
+  const qs = [...ss.map(s => ({ s, x: s, key: slot[s.id] || s.id })), ...todo.map(o => ({ o, x: o.x, key: o.x.k }))], x0 = todo[0]?.x || ss[ss.length - 1] || last;
+  const r = { ex, e, qs, last: shape(qs[qs.length - 1]?.x || last), ref: refKg(ex, qs[0]?.x || last), bh: bhOf(n, qs.length) }; rows.set(ex, r); const w = headKg(e, x0), wt = `${kgName(e, x0)}${x0.kg ? 'kg' : ''}`;
+  if (!isBig) { const all = qs.length, per = Math.ceil(all / Math.ceil(all / 15)) || 1, pips = []; for (let i = 0; i < all; i += per) pips.push(`<span>${qs.slice(i, i + per).map(q => `<i data-pip="${q.key}"${q.s ? ` data-id="${q.s.id}" class="on"` : q.key === nx ? ' class="nx"' : ''}></i>`).join('')}</span>`);
+    return `<section class="ex min${todo.length ? ' todo' : ''}" data-ex="${esc(ex)}"><button data-big="${esc(ex)}" aria-expanded="false" aria-label="${esc(name)}, ${esc(x0.sec != null && !x0.kg ? secf(x0.sec) : wt)}, ${all ? `${all}세트 중 ${ss.length}세트 했어요` : '세트가 없어요'}. 누르면 크게 봐요"><b class="mn">${esc(name)}</b><span class="pips${all > 15 ? ' two' : ''}" style="--n:${per}">${pips.join('')}</span><span class="mk">${w}</span></button></section>`; }
   const at = layRow(r, qs.map(q => q.x)), nm = `<h2>${esc(name)}</h2>`, next = day === today() && todo[0];
   return `<section class="ex big${todo.length ? ' todo' : ''}" data-ex="${esc(ex)}" style="--bh:${r.bh}px"><header>${e ? `<button class="exn" data-exi="${esc(ex)}" aria-label="${esc(e.name)}, 쓰는 근육 보기">${nm}${I.cv}</button>` : `<div class="exn">${nm}</div>`}${todo.length ? `<button class="kg" data-plan="${todo[0].a}" aria-label="${esc(name)} ${esc(wt)}, 할 세트 바꾸기">${w}</button>` : `<span class="kg">${w}</span>`}</header>${at.map(b => `<div class="bbl"><div class="sts">${b.plates.map(p => {
     const q = qs[p.i], c = `<span class="c${p.rot ? ' rot' : ''}">${plateIn(p)}</span>`;
     return q.s ? `<button class="st${p.thin ? ' thin' : ''}" data-set="${q.s.id}" data-i="${p.i}" data-key="${q.key}" style="${plateVars(p)}" aria-label="${p.i + 1}세트, ${esc(setText(q.s))} 했어요. 누르면 빠지고, 꾹 누르면 고쳐요">${c}</button>`
       : `<button class="st off${next && q.o === next ? ' next' : ''}${p.thin ? ' thin' : ''}" data-slot="${q.o.a},${q.o.b}" data-i="${p.i}" data-key="${q.key}" style="${plateVars(p)}" aria-label="${p.i + 1}세트, ${esc(setText({ ...q.x, ex }))} 예정. 누르면 한 걸로 적어요">${c}</button>`;
-  }).join('')}</div><div class="wl">${labelHtml(b)}</div></div>`).join('')}</section>`;
+  }).join('')}</div><div class="wl">${labelHtml(b)}</div></div>`).join('')}<button class="fold" data-fold="${esc(ex)}" aria-expanded="true" aria-label="${esc(name)}, 한 줄로 접기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button></section>`;
 }
 /* 다음 세트: 큰 운동의 것. 그 운동이 끝났으면 화면 차례로 그다음 안 끝난 운동의 첫 세트 */
 function nextSlot() {
@@ -565,15 +581,18 @@ function nextSlot() {
 let dayFresh = true; // 날짜·화면을 새로 열 때만 안내 줄을 넣고 빼요. 누르는 도중에 화면이 밀리지 않게
 function renderDay(moved) { // moved: 다시 그린 뒤, 움직이기 전에 화면 자리를 맞추는 일
   if (bars.wait()) return; // 손짓하는 동안에는 미뤄요
-  const fresh = dayFresh || !$('#day .ex'), open = new Set($$('#day .st.off[data-key]').map(x => x.dataset.key)); dayFresh = false;
+  const fresh = dayFresh || !$('#day .ex'), open = new Set($$('#day .st.off[data-key],#day .pips i:not(.on)').map(x => x.dataset.key || 'i' + x.dataset.pip)); dayFresh = false;
   const t = today(), list = S.sets.filter(s => s.date === day).sort((a, b) => a.ts - b.ts), diff = Math.round((at(t) - at(day)) / 864e5), p = day === t ? getPlan() : null, todo = openSlots(p), el = $('#day');
   $('#d-main').textContent = diff === 0 ? '오늘' : diff === 1 ? '어제' : (day.slice(0, 4) === t.slice(0, 4) ? '' : day.slice(2, 4) + '년 ') + md(day);
   $('#d-main').classList.toggle('far', diff > 1); $('#d-full').textContent = diff > 1 ? `${WD[at(day).getDay()]}요일` : `${md(day)} ${WD[at(day).getDay()]}요일`;
   $('#d-cnt').innerHTML = list.length || todo.length ? `<b class="nu">${list.length}</b>${todo.length ? `<i class="nu" aria-hidden="true">/${list.length + todo.length}</i>` : ''}<small>세트</small>${todo.length ? `<span class="sr">했어요, 예정 ${todo.length}</span>` : ''}` : ''; // 한 것/오늘 모두
   if (fresh || !$('#notice').hidden) notice(); if (fresh || !$('#late').hidden) lateLine(); paintSync(); $('#d-now').hidden = day === t;
   draft.placeholder = day === t ? '예) 벤치 60에 10개 3세트' : `${md(day)}에 한 운동을 적어요`;
-  rows.clear();
-  if (!list.length && !todo.length) {
+  rows.clear(); const g = byEx(list), seen = new Set(), l = [], loose = [], pre = [];
+  if (p) for (const it of p.items) if (!seen.has(it.ex)) { seen.add(it.ex); const q = todo.filter(o => o.ex === it.ex), ss = g.get(it.ex) || [], x = [it.ex, ss, q, it.last]; if (ss.length || q.length || it.last) it.ts ? loose.push([it.ts, x]) : l.push(x); }
+  for (const [ex, ss] of g) if (!seen.has(ex)) loose.push([ss[0].ts, [ex, ss, []]]); if (day !== t) for (const [ex, x] of ghosts) if (!g.has(ex)) loose.push([x.ts, [ex, [], [], x.last]]);
+  loose.sort((a, b) => a[0] - b[0]).forEach(([ts, x]) => (p?.t && ts < p.t ? pre : l).push(x)); l.unshift(...pre); // 루틴을 부르기 전에 한 운동은 그 위에
+  if (!l.length) {
     cycle();
     if (!S.sets.length) el.innerHTML = `<div class="empty"><h2>할 운동을 말해 보세요</h2><p>아래 손잡이를 위로 밀고 원판을 눌러 이렇게 말해요. 이 글을 눌러 봐도 돼요.</p><div class="eg">${EG.slice(0, 2).map(e => `<button data-eg="${esc(e)}">${esc(e)}</button>`).join('')}</div><button class="btn line wide" data-act="demo-on">예시 기록 둘러보기</button></div>`;
     else {
@@ -582,10 +601,10 @@ function renderDay(moved) { // moved: 다시 그린 뒤, 움직이기 전에 화
     }
     return;
   }
-  const g = byEx(list), seen = new Set(), l = [], n = new Set([...g.keys(), ...todo.map(o => o.ex)]);
-  if (p) for (const it of p.items) if (!seen.has(it.ex)) { seen.add(it.ex); const q = todo.filter(o => o.ex === it.ex); if (g.has(it.ex) || q.length) l.push([it.ex, g.get(it.ex) || [], q]); }
-  const pre = []; for (const [ex, ss] of g) if (!seen.has(ex)) (p?.t && ss[0].ts < p.t ? pre : l).push([ex, ss, []]); l.unshift(...pre); // 루틴을 부르기 전에 한 운동은 그 위에
-  const old0 = fresh && !moved ? null : shot(), was0 = fresh || calm() ? null : old0, top = pickBig([...n], todo); cycle(); const out = l.map(([ex, ss, q]) => exHtml(ex, ss, q, ex === top, n.size));
+  const n = new Set(l.map(x => x[0]));
+  const old0 = fresh && !moved ? null : shot(), was0 = fresh || calm() ? null : old0, top = pickBig([...n], todo); cycle(); const nx = folded() && day === t && nextSlot()?.x.k, out = l.map(([ex, ss, q, last]) => exHtml(ex, ss, q, last, ex === top, n.size, nx));
+  /* 모두 한 줄이면 남는 자리만큼 줄을 키워 하루가 한눈에 */
+  const rh = top ? 56 : Math.max(56, Math.min(104, Math.floor((roomOf() - 24) / n.size) - 1)); el.style.setProperty('--rh', rh + 'px'); el.style.setProperty('--rk', Math.min(innerWidth < 400 ? 1 : 1.5, (rh - 56) / 32)); el.classList.toggle('airy', rh >= 72);
   const had = $('#tip'), tip = fresh || had ? handTip() : '';
   const head = (fresh && todo.length && p.name && todo.some(o => !o.x.own)) || $('#plh') ? `<div id="plh"><b>${esc(p?.name || '')}</b>${todo.length ? '<button data-act="plan-off">치우기</button>' : ''}</div>` : '';
   /* 누르는 도중에는 줄의 차례가 바뀌지 않고, 원판은 있던 자리에서 미끄러져요 */
@@ -595,11 +614,11 @@ function renderDay(moved) { // moved: 다시 그린 뒤, 움직이기 전에 화
   const mv = []; $$('[data-key]', el).forEach(x => { const o = was.get(x.dataset.key); if (!o) return; const n = ['x', 'w', 'h', 's'].map(k => x.style.getPropertyValue('--' + k)); if (o.join() !== n.join()) { mv.push([x, n]); ['x', 'w', 'h', 's'].forEach((k, i) => x.style.setProperty('--' + k, o[i] || 1)); } });
   if (mv.length) { void el.offsetWidth; mv.forEach(([x, n]) => ['x', 'w', 'h', 's'].forEach((k, i) => n[i] ? x.style.setProperty('--' + k, n[i]) : x.style.removeProperty('--' + k))); }
   const changed = !was0 || was0.size !== n.size || $$('#day .ex').some(x => was0.get(x.dataset.ex)?.min !== x.classList.contains('min')); if (changed) { moved?.(was0 || old0); if (was0) morph(was0); }
-  iron.again(); const now = $$('.st[data-set][data-key]', el).filter(x => open.has(x.dataset.key)); if (now.length) iron.stamp(now);
+  iron.again(); const now = $$('.st[data-set][data-key]', el).filter(x => open.has(x.dataset.key)).concat($$('.pips i.on', el).filter(x => open.has('i' + x.dataset.pip))); if (now.length) iron.stamp(now);
 }
 /* 켜 둔 채 자정이 지나면 '오늘'을 따라가요. 쓰기 직전과 20초마다 봐요. */
-function rollover() { const t = today(); if (born === t) return; if (day === born) day = t; born = t; kc = null; retire(); dayFresh = true; render(); }
-function go(d) { if (!okDate(d) || d > today()) return; day = d; dayFresh = true; renderDay(); box.scrollTop = 0; seeBig(); }
+function rollover() { const t = today(); if (born === t) return; if (day === born) day = t; born = t; kc = null; ghosts.clear(); retire(); dayFresh = true; render(); }
+function go(d) { if (!okDate(d) || d > today()) return; if (d !== day) ghosts.clear(); day = d; dayFresh = true; renderDay(); box.scrollTop = 0; seeBig(); }
 
 // 루틴 칸 누르기
 function doSlot(a, b, v) {
@@ -609,23 +628,22 @@ function doSlot(a, b, v) {
 }
 function slotSheet(a, b) { // b가 있으면 그 세트만, 없으면 남은 세트 모두
   const p = getPlan(), it = p?.items[a]; if (!it) return; const e = D.byId(it.ex), one = b != null, left = it.sets.filter(x => !done(x)), x = one ? it.sets[b] : left[0]; if (!x || done(x)) return;
-  const d = sheet(exName(it.ex), `${steps(e, x)}${one ? '' : `${left.length > 1 ? `<button class="btn line wide" id="sl-all">남은 ${left.length}세트 모두 했어요</button>` : ''}<button class="btn line wide" id="sl-off" style="margin-top:8px">오늘은 이 운동 빼기</button>`}`, `${one ? '<button class="btn line grow" id="sl-ch">바꾸기</button>' : ''}<button class="btn act grow" id="ok">${one ? '했어요' : `남은 ${left.length}세트 바꾸기`}</button>`);
+  const d = sheet(exName(it.ex), `${steps(e, x)}${one ? '' : `${left.length > 1 ? `<button class="btn line wide" id="sl-all">남은 ${left.length}세트 모두 했어요</button>` : ''}`}`, `${one ? '<button class="btn line grow" id="sl-ch">바꾸기</button>' : ''}<button class="btn act grow" id="ok">${one ? '했어요' : `남은 ${left.length}세트 바꾸기`}</button>`);
   bindForm(d);
   d.querySelector('#ok').onclick = () => { const v = readSteps(d, assisted(e, x.kg)); if (!v) return; d.close(); if (one) return doSlot(a, b, v); left.forEach(y => Object.assign(y, v)); setPlan(p); renderDay(); };
   if (one) {
     d.querySelector('#sl-ch').onclick = () => { const v = readSteps(d, assisted(e, x.kg)); if (!v) return; d.close(); Object.assign(x, v); setPlan(p); renderDay(); };
   }
   if (d.querySelector('#sl-all')) d.querySelector('#sl-all').onclick = () => { d.close(); doAll(it.ex); };
-  if (!one) sure(d.querySelector('#sl-off'), () => { d.close(); it.sets = it.sets.filter(done); setPlan(p); renderDay(); });
 }
 /* 꾹 눌러 지우기: 한 세트는 여기서 고르면 바로, 운동 하나나 하루는 같은 단추를 한 번 더 눌러야 지워요. ex가 없으면 그날 전부, id가 있으면 그 세트만 지우는 것도 */
 const countOf = (d, ex) => { const n = S.sets.filter(s => s.date === d && (!ex || s.ex === ex)).length, m = d === today() ? openSlots(getPlan()).filter(o => !ex || o.ex === ex).length : 0; return { n, m, all: n + m, text: n && m ? `한 것 ${n}, 예정 ${m}` : m ? `예정 ${m}세트` : `${n}세트` }; };
-function wipe(d, ex) {
-  rollover(); const p = d === today() ? getPlan() : null; if (!countOf(d, ex).all) return;
-  if (p) setPlan({ ...p, items: p.items.filter(it => ex && it.ex !== ex) }); if (!ex) dayFresh = true; removeIds(S.sets.filter(s => s.date === d && (!ex || s.ex === ex)).map(s => s.id), true);
+function wipe(d, ex) { // 운동 하나(세트와 자리 모두)나 하루. 운동 지우기는 언제나 여기로 와요
+  rollover(); const p = d === today() ? getPlan() : null, ids = S.sets.filter(s => s.date === d && (!ex || s.ex === ex)).map(s => s.id);
+  if (d === day) ex ? ghosts.delete(ex) : ghosts.clear(); if (p) setPlan({ ...p, items: p.items.filter(it => ex && it.ex !== ex) }); if (!ex) dayFresh = true; removeIds(ids, true);
 }
 function dropSet(id) { // 그 세트가 채운 칸까지. 재던 쉬는 시간은 그대로
-  const k = getPlan()?.items.flatMap(i => i.sets).find(x => x.id === id)?.k; removeIds([id], true); if (k) dropSlots([k]);
+  keepEx([id], true); removeIds([id], true);
 }
 /* 원판 누르기. 예정 → 했어요, 한 것 → 바로 빠져요. 숫자는 꾹 눌러 고쳐요.
    방금 한 원판은 0.7초 동안 빠지지 않고, 방금 하나 뺀 자리로 밀려온 옆 원판도 0.7초 동안 눌리지 않아요 */
@@ -643,10 +661,11 @@ function tapOut(el) {
   const T = (y, a) => `translate3d(${x}px,${y}px,0) scale(${a})`; gone.animate([{ transform: T(0, 1), opacity: 1 }, { transform: T(-3, 1.05), opacity: 1, offset: .25 }, { transform: T(10, .72), opacity: 0 }], { duration: 170, easing: 'cubic-bezier(.4,0,.9,.6)', fill: 'forwards' }).onfinish = () => gone.remove();
 }
 function askWipe(ex, id, o = {}) { // o: {k 예정한 칸, fix 숫자 고치기도, title}
-  const d0 = day, c = countOf(d0, ex); if (!c.all) return;
-  const one = id ? setById(id) : o.k && slotByKey(o.k), only = one && c.all === 1;
-  const d = sheet(o.title || (ex ? exName(ex) : '지울까요?'), '', `${one ? `<button class="btn act" id="x-set">이 세트${only ? '' : '만'} 지우기 (${esc(setText(one))})</button>` : ''}${only ? '' : `<button class="btn ${one ? 'line' : 'act'}" id="x-all">${ex ? `${esc(exName(ex))}${one ? ' 모두' : ''}` : '이날 기록'} 지우기 (${c.text})</button>`}${o.fix && one ? '<button class="btn line" id="x-fix">숫자 고치기</button>' : ''}`, { cls: 'ask' }), on = (q, f) => { const x = d.querySelector(q); if (x) x.onclick = () => { d.close(); f(); }; };
-  if (d.querySelector('#x-all')) sure(d.querySelector('#x-all'), () => { d.close(); wipe(d0, ex); }); on('#x-set', () => id ? dropSet(id) : dropSlots([o.k]));
+  const d0 = day, c = countOf(d0, ex); if (!c.all && !(ex && rows.has(ex))) return;
+  const one = id ? setById(id) : o.k && slotByKey(o.k);
+  const bt = (id, t, act) => `<button class="btn ${act ? 'act' : 'line'}" id="${id}">${t}</button>`;
+  const d = sheet(o.title || (ex ? exName(ex) : '지울까요?'), '', one ? bt('x-set', `이 세트 지우기 (${esc(setText(one))})`, true) + (o.fix ? bt('x-fix', '숫자 고치기') : '') + bt('x-all', '운동 지우기') : (ex && c.m ? bt('x-did', '모두 했어요') : '') + bt('x-all', ex ? '운동 지우기' : `이날 기록 지우기 (${c.text})`, true), { cls: 'ask' }), on = (q, f) => { const x = d.querySelector(q); if (x) x.onclick = () => { d.close(); f(); }; };
+  sure(d.querySelector('#x-all'), () => { d.close(); wipe(d0, ex); }); on('#x-set', () => id ? dropSet(id) : dropSlots([o.k])); on('#x-did', () => doAll(ex));
   on('#x-fix', () => { if (id) return editSet(id); const s = openSlots(getPlan()).find(y => y.x.k === o.k); if (s) slotSheet(s.a, s.b); });
 }
 /* 꾹 누르기는 모두 여기로 와요. find(누른 곳) → {el: 눌린 티를 낼 것, run} 또는 null. 10px 넘게 움직이거나 손가락이 더 닿으면 그만둬요 */
@@ -703,7 +722,7 @@ const iron = (() => {
       if (tab !== 'log') return; const v = $('#logscroll').getBoundingClientRect(), a = ks.map(k => [k, find(k) || $$('.pips i').find(x => x.dataset.pip === k || x.dataset.id === k)]).filter(([k, el]) => { if (!el || was.has(k) || was.has(el.dataset.key || el.dataset.pip)) return false; const c = el.getBoundingClientRect(); return c.bottom > v.top && c.top < v.bottom; }), gap = Math.min(80, 700 / a.length), from = v.width + 6; let heard = -1e3;
       a.forEach(([k, el], i) => { const w = i * gap, mute = calm() ? i > 0 : w - heard < 45; if (!mute) heard = w; if (el.dataset.pip) { if (!mute) { CL.hit((thing(k) || {}).kg, w + 110); setTimeout(() => buzz(18), w + 110); } if (!calm()) el.animate([{ transform: 'translateX(14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 110, delay: w, fill: 'backwards', easing: 'cubic-bezier(.45,0,.9,.5)' }); return; } slam(() => find(k), from, (thing(k) || {}).kg, w, mute); });
     },
-    stamp(a) { if (!document.hidden) CL.done(); buzz(a.length > 1 ? [14, 30, 14] : 14); const t = performance.now(); young.forEach((v, k) => { if (t - v > 1e3) young.delete(k); }); a.forEach(x => young.set(x.dataset.key, t)); if (!calm()) a.forEach((x, i) => { x.style.setProperty('--sd', Math.min(i * 45, 400) + 'ms'); x.classList.add('did'); setTimeout(() => x.classList.remove('did'), 260 + i * 45); }); }
+    stamp(a) { if (!document.hidden) CL.done(); buzz(a.length > 1 ? [14, 30, 14] : 14); const t = performance.now(); young.forEach((v, k) => { if (t - v > 1e3) young.delete(k); }); a.forEach(x => young.set(x.dataset.key || x.dataset.pip, t)); if (!calm()) a.forEach((x, i) => { x.style.setProperty('--sd', Math.min(i * 45, 400) + 'ms'); x.classList.add('did'); setTimeout(() => x.classList.remove('did'), 260 + i * 45); }); }
   };
 })();
 /* 바벨 손짓. 꾹 누르기(holdable)와 한곳에 있어요: 원판 위는 여기, 운동 이름·봉·날짜는 holdable.
@@ -767,7 +786,7 @@ const bars = (() => {
   }
   function pinch(a, b, ts) {
     const h0 = g, m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; if (h0 && !['pend', 'dead', 'held'].includes(h0.m)) return;
-    const el = h0 && h0.m !== 'pend' ? null : barAt(a, b, ts), r = el && rows.get(el.dataset.ex); if (!r) { if (h0) letgo(h0); return; }
+    const el = h0 && h0.m !== 'pend' ? null : barAt(a, b, ts), r = el && rows.get(el.dataset.ex); if (!r?.qs.length) { if (h0) letgo(h0); return; }
     if (h0) clearTimeout(h0.t);
     let i = 0, best = 1e9; $$('.st[data-i]:not(.inc)', el).forEach(p => { const c = p.getBoundingClientRect(), d = Math.abs(c.left + c.width / 2 - m.x) + Math.max(0, c.top - m.y, m.y - c.bottom); if (d < best) { best = d; i = +p.dataset.i; } });
     const h = g = { m: 'pinch', el, r, ex: el.dataset.ex, p: a, a, b, d0: dist(a, b), d: dist(a, b), acc: 0, n: 0 }; grab(h, i); h.none = h.x0.sec != null && !h.x0.kg; pinchDraw(h);
@@ -838,7 +857,7 @@ const bars = (() => {
     if (h.m === 'held') { if (Math.hypot(dx, dy) > STILL) letgo(h); return false; }
     if (h.m === 'pend') {
       if (Math.hypot(dx, dy) > STILL) clearTimeout(h.t); if (ax < SLOP && ay < SLOP) return false;
-      if (h.edge || ay > ax * .8 || dx > 0 && bent(h, ax, ay)) { h.m = 'dead'; return false; } // 위아래는 언제나 화면 넘기기
+      if (h.edge || ay > ax * .8 || dx > 0 && !h.r.qs.length || dx > 0 && bent(h, ax, ay)) { h.m = 'dead'; return false; } // 위아래는 언제나 화면 넘기기
       h.m = dx < 0 ? 'add' : 'del'; swipe(h);
     }
     if (h.m === 'del' && bent(h, ax, ay)) { spring(h); letgo(h); return false; }
@@ -880,7 +899,7 @@ function barGuide() {
   d.querySelector('.rows').onclick = e => { const b = e.target.closest('[data-g]'); if (b) pick(+b.dataset.g); }; pick(0); if (calm) return;
   const f = now => { if (!d.isConnected) return; const t = (now - t0) / 2600; if (t >= 1) pick((k0 + 1) % L.length); draw(clamp01(t >= 1 ? 0 : t)); requestAnimationFrame(f); }; requestAnimationFrame(f);
 }
-function planOff() { const o = openSlots(getPlan()); if (o.length) confirmSheet('예정을 치울까요?', `안 한 ${o.length}세트`, '치우기', () => { dayFresh = true; dropSlots(openSlots(getPlan()).map(o => o.x.k)); }); }
+function planOff() { const o = openSlots(getPlan()); if (o.length) confirmSheet('예정을 치울까요?', `안 한 ${o.length}세트`, '치우기', () => { dayFresh = true; dropSlots(openSlots(getPlan()).map(o => o.x.k), true); }); }
 
 // ── 루틴
 const rname = r => r.name.replace(/\s*루틴$/, '');
@@ -912,10 +931,10 @@ function loadRoutine(r, yes) {
   if (!items.length) { toast('이 루틴에는 운동이 없어요. 먼저 운동을 넣어 주세요'); return; }
   setPlan({ date: t, name: rname(r), items, t: Date.now() }); fillPlan(S.sets.filter(s => s.date === t).sort((a, b) => a.ts - b.ts).map(s => s.id)); // 오늘 이미 한 세트는 루틴 칸을 채워 둬요
   // 오늘 이미 넣었거나 한 운동이 먼저예요. 하던 운동에서 '다음'이 다른 데로 가지 않게. 직접 넣어 둔 칸은 그대로 남아요
-  const np = getPlan(), own = openSlots(old && { ...old }).filter(o => o.x.own), first = [...new Set([...(old?.items || []).map(i => i.ex), ...byEx(S.sets.filter(s => s.date === t)).keys()])].filter(ex => own.some(o => o.ex === ex) || S.sets.some(s => s.date === t && s.ex === ex));
-  for (const ex of first.reverse()) { const n = np.items.findIndex(i => i.ex === ex), it = n < 0 ? { ex, sets: [] } : np.items.splice(n, 1)[0]; it.sets.push(...own.filter(o => o.ex === ex).map(o => ({ ...o.x }))); if (it.sets.length) np.items.unshift(it); }
+  const np = getPlan(), own = openSlots(old && { ...old }).filter(o => o.x.own), bare = ex => old?.items.find(i => i.ex === ex && !i.sets.length)?.last, first = [...new Set([...(old?.items || []).map(i => i.ex), ...byEx(S.sets.filter(s => s.date === t)).keys()])].filter(ex => own.some(o => o.ex === ex) || S.sets.some(s => s.date === t && s.ex === ex) || bare(ex) && !np.items.some(i => i.ex === ex));
+  for (const ex of first.reverse()) { const n = np.items.findIndex(i => i.ex === ex), it = n < 0 ? { ex, sets: [], ...(bare(ex) && { last: bare(ex) }) } : np.items.splice(n, 1)[0]; it.sets.push(...own.filter(o => o.ex === ex).map(o => ({ ...o.x }))); if (it.sets.length) delete it.last; if (it.sets.length || it.last) np.items.unshift(it); }
   setPlan(np);
-  $$('dialog[open]').forEach(x => x.close()); clearTimeout(hopT); setBig(); if (tab !== 'log') show('log'); go(t); iron.land(openSlots(getPlan()).map(o => o.x.k), was); if (!openSlots(getPlan()).length) toast('오늘 이미 다 한 루틴이에요');
+  $$('dialog[open]').forEach(x => x.close()); clearTimeout(hopT); folded(t) ? setBig('', t, true) : setBig(null, t); if (tab !== 'log') show('log'); go(t); iron.land(openSlots(getPlan()).map(o => o.x.k), was); if (!openSlots(getPlan()).length) toast('오늘 이미 다 한 루틴이에요');
 }
 /* '가슴 루틴 불러와': 이름이 하나로 정해지면 바로, 아니면 고르게 해요 */
 function sayRoutine(name) {
@@ -1232,7 +1251,7 @@ function sayBox(spoken) {
   d.querySelector('#fix').onclick = () => { const t = draft.value; d.done = true; mic.drop(); d.close(); draft.value = [typed0, t].filter(Boolean).join('\n'); byHand = !!typed0; typed0 = ''; saveDraft(); openType(); };
   d.querySelector('#man').onclick = () => { d.done = true; mic.drop(); d.close(); setDraft(''); picker('운동 고르기', id => manual(id)); };
   const save = did => {
-    if (d.spoken) handSet('m'); rollover(); mic.drop(); items.forEach(i => { if (i.follow) i.date = today(); }); takeBody(d); d.done = true; d.close(); const olds = old.map(thing).filter(Boolean); if (olds.length) { removeIds(old.filter(setById)); dropSlots(olds.filter(x => x.plan).map(x => x.k)); } const r = enter(items.flatMap(i => i.sets.map(s => ({ ex: i.ex, date: i.date, kg: s.kg, reps: s.reps, sec: s.sec }))), did); setDraft(''); entered(r);
+    if (d.spoken) handSet('m'); rollover(); mic.drop(); items.forEach(i => { if (i.follow) i.date = today(); }); takeBody(d); d.done = true; d.close(); const olds = old.map(thing).filter(Boolean); if (olds.length) { removeIds(old.filter(setById)); dropSlots(olds.filter(x => x.plan).map(x => x.k), true); } const r = enter(items.flatMap(i => i.sets.map(s => ({ ex: i.ex, date: i.date, kg: s.kg, reps: s.reps, sec: s.sec }))), did); setDraft(''); entered(r);
   };
   ok.onclick = () => save(true); pl.onclick = () => save(false);
   return d;
@@ -1577,21 +1596,21 @@ function exSheet(id, choose) {
   const all = mainOf(e), g = [all.filter(x => x[1] >= .7), all.filter(x => x[1] >= .3 && x[1] < .7), all.filter(x => x[1] < .3)];
   const chips = a => `<div class="chips">${a.map(([m, v]) => `<button data-xm="${m}" aria-pressed="false"><i class="m${HEAT[STEP(v)]}"></i>${esc(muName(m))}</button>`).join('')}</div>`;
   const a = S.sets.filter(s => s.ex === id), dt = a.reduce((m, s) => s.date > m ? s.date : m, ''), l = a.filter(s => s.date === dt).sort((x, y) => x.ts - y.ts), b = bestSet(id);
-  const here = !choose && tab === 'log' && countOf(day, id).all;
+  const here = !choose && tab === 'log' && rows.has(id), d0 = day;
   const d = sheet(e.name, `${poses(e)}<div class="stage mini"></div><div class="mg">${g[0].length ? `<h3>주로 써요</h3>${chips(g[0])}` : ''}${g[1].length ? `<h3>같이 써요</h3>${chips(g[1])}` : ''}${g[2].length ? `<details class="little"><summary>조금 쓰는 곳 ${g[2].length}개${I.dn}</summary>${chips(g[2])}</details>` : ''}${all.length ? '' : '<p class="note">등록된 근육이 없어요.</p>'}</div>
-${l.length ? `<dl class="rec"><div><dt>지난번</dt><dd>${brief(l)}</dd><small>${mdy(dt)}</small></div>${l.some(s => setText(s) === setText(b.s)) ? '' : `<div><dt>${b.t}</dt><dd>${esc(setText(b.s))}</dd><small>${mdy(b.s.date)}</small></div>`}</dl>` : ''}${l.length && !choose ? `<button class="go" id="ex-one"><span>얼마나 늘었는지 보기</span>${I.cv}</button>` : ''}${web(`https://www.youtube.com/results?search_query=${encodeURIComponent(e.name + ' 자세')}`, '자세 보기', '')}${here ? `<button class="quiet" id="ex-del">이 운동 ${day === today() ? '오늘' : mdy(day)} 기록 지우기</button>` : ''}`,
+${l.length ? `<dl class="rec"><div><dt>지난번</dt><dd>${brief(l)}</dd><small>${mdy(dt)}</small></div>${l.some(s => setText(s) === setText(b.s)) ? '' : `<div><dt>${b.t}</dt><dd>${esc(setText(b.s))}</dd><small>${mdy(b.s.date)}</small></div>`}</dl>` : ''}${l.length && !choose ? `<button class="go" id="ex-one"><span>얼마나 늘었는지 보기</span>${I.cv}</button>` : ''}${web(`https://www.youtube.com/results?search_query=${encodeURIComponent(e.name + ' 자세')}`, '자세 보기', '')}${here ? `<button class="quiet" id="ex-del">운동 지우기</button>` : ''}`,
     `<button class="btn act grow" id="ex-go">${choose ? '이 운동 고르기' : '이 운동 기록하기'}</button>`, { cls: 'tall', onclose: () => { exOpen = null; rigKey = ''; parkRig(); if (tab === 'body') { paintBody(); if (sel) turn(BACK.has(sel) ? 'back' : 'front'); } else if (tab === 'graph') renderGraph(); else b3?.pause(); } });
   posesOn(d); exOpen = { id, sel: null }; moveRig(d.querySelector('.stage'));
   const mark = () => $$('[data-xm]', d).forEach(x => x.setAttribute('aria-pressed', x.dataset.xm === exOpen.sel));
   exOpen.pick = m => { if (m && !e.muscles[m]) { toast(`${josa(muName(m), '은', '는')} 이 운동에서 거의 안 써요`); m = null; } exOpen.sel = m; paintEx(); mark(); const x = m && d.querySelector(`[data-xm="${m}"]`); if (x) { const t = x.closest('details'); if (t) t.open = true; } };
   d.querySelector('.mg').onclick = ev => { const x = ev.target.closest('[data-xm]'); if (!x) return; const m = x.dataset.xm === exOpen.sel ? null : x.dataset.xm; exOpen.pick(m); if (m) { turn(BACK.has(m) ? 'back' : 'front'); d.querySelector('.stage').scrollIntoView({ block: 'nearest' }); } };
   d.querySelector('#ex-go').onclick = () => { closeAll(d); if (choose) choose(); else { const more = tab === 'log' && rows.has(id); if (tab !== 'log') show('log'); manual(id, more); } }; // 오늘 줄에 있는 운동이면 한 세트 더
-  if (here) d.querySelector('#ex-del').onclick = () => { closeAll(d); askWipe(id); };
+  if (here) sure(d.querySelector('#ex-del'), () => { closeAll(d); wipe(d0, id); });
   const one = d.querySelector('#ex-one'); if (one) one.onclick = () => { $$('dialog[open]').forEach(y => y.close()); push('one', id); };
   function closeAll(x) { if (!choose) $$('dialog[open]').forEach(y => y.close()); else x.close(); }
   if (b3) paintEx(); else boot3d();
 }
-document.addEventListener('click', e => { const b = e.target.closest('[data-exi]'); if (b) exSheet(b.dataset.exi); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-exi]'); if (b && !(e.detail && early && b.closest('#day'))) exSheet(b.dataset.exi); });
 
 /* 운동 찾아보기: 부위 → 그 부위를 가장 많이 쓰는 운동부터 */
 function guide() {
@@ -1631,9 +1650,9 @@ function cycle() {
   const el = $('#rest'), v = RT.view(), on = cfg().rest.on, ph = v?.phase || 'none', live = ['run', 'hold', 'over'].includes(ph), o = nextSlot(), mine = tab === 'log' && day === today();
   el.hidden = !(live || (mine && (on || o))); $('#app').classList.toggle('over', ph === 'over'); if (el.hidden) { el.dataset.at = ''; return; }
   const n = S.sets.filter(s => s.date === today()), nth = o ? n.filter(s => s.ex === o.ex).length + 1 : 0, len = o || n.length ? (cfg().rest.ex[(o && n[n.length - 1]?.ex) || o?.ex || n[n.length - 1]?.ex] || cfg().rest.sec) : cfg().rest.sec;
-  const DO = ['세트 끝', () => { doSlot(o.a, o.b); if (mine) seeBig(true); }, 'do'], NEXT = ['다음 운동', () => { if (tab !== 'log') show('log'); if (day !== today()) go(today()); openBig(o.ex); }, 'next'], PUT = ['운동 넣기', () => { if (tab !== 'log') show('log'); go(today()); drawer(true); }, 'put'], GO = [`쉬기 ${mmss(ph === 'ready' ? v.left : len)}`, RT.begin, 'rest'], own = o && o.ex === bigOf(), main = own ? DO : o ? NEXT : PUT;
+  const DO = ['세트 끝', () => { doSlot(o.a, o.b); if (mine) seeBig(true, o.ex); }, 'do'], NEXT = ['다음 운동', () => { if (tab !== 'log') show('log'); if (day !== today()) go(today()); openBig(o.ex); }, 'next'], PUT = ['운동 넣기', () => { if (tab !== 'log') show('log'); go(today()); drawer(true); }, 'put'], GO = [`쉬기 ${mmss(ph === 'ready' ? v.left : len)}`, RT.begin, 'rest'], own = o && (folded(today()) || o.ex === bigOf()), main = own ? DO : o ? NEXT : PUT;
   let t = o ? `${exName(o.ex)} ${nth}세트째` : ph === 'over' ? '다 쉬었어요' : n.length ? '다 했어요' : '', p = o ? setText({ ...o.x, ex: o.ex }).replace(' × ', ' ') + (o.x.sec == null && o.x.kg ? '회' : '') : ph === 'over' ? `${secf(v.rested)} 쉬었어요` : '', big = main, sm = null, left = own ? () => slotSheet(o.a, o.b) : main[1];
-  if (ph === 'run' || ph === 'hold') { t = mmss(v.left); p = ph === 'hold' ? '멈췄어요' : ''; big = ['운동 시작', RT.end, 'start']; left = RT.toggle; }
+  if (ph === 'run' || ph === 'hold') { t = mmss(v.left); p = ph === 'hold' ? '멈췄어요' : ''; big = ['운동 시작', () => { RT.end(); const q = nextSlot(), d = today(); if (q && folded(d)) mine ? openBig(q.ex) : setBig(q.ex, d); }, 'start']; left = RT.toggle; }
   else if (ph === 'ready') { big = GO; sm = own ? DO : o ? NEXT : ['넣기', PUT[1], 'put']; }
   else if (ph === 'ended') sm = ['이어서 쉬기', RT.resume, 'resume'];
   else if (ph === 'over') sm = ['더 쉬기', () => RT.add(30), 'more'];
@@ -1735,7 +1754,7 @@ function settings() {
     q('#s-word').oninput = e => { q('#s-delgo').disabled = e.target.value.trim() !== '삭제'; };
     q('#s-delgo').onclick = () => {
       pull(); const w = SOLO || cfg().sync ? {} : { w: 1 }; [...real.sets, ...real.custom, ...real.routines].forEach(s => { real.deleted[s.id] = { u: bump(s), m: (s.date || today()).slice(0, 7), ...w }; });
-      real.sets = []; real.custom = []; real.routines = []; setPlan(null); setLate([]); setBig(); RT.stop(); real.batches = []; stamp('batches'); real.settings.alias = {}; stamp('alias'); changed(); d.close();
+      real.sets = []; real.custom = []; real.routines = []; setPlan(null); setLate([]); setBig(); ghosts.clear(); RT.stop(); real.batches = []; stamp('batches'); real.settings.alias = {}; stamp('alias'); changed(); d.close();
     };
     q('#s-delbox').scrollIntoView({ block: 'end' });
   };
@@ -1766,7 +1785,7 @@ function importText(t) {
   // 직접 불러온 것이니, 온라인을 포함해 전에 남은 '지운 표시'보다 우선해요(r). 고친 내용은 더 나중 것이 그대로 이겨요
   const live = f => f.map(x => ({ ...x, r: Math.max(Date.now(), (real.deleted[x.id]?.u || 0) + 1) }));
   // 예정은 예정으로 되돌려요. 그날 것이 이미 있으면 내 것을 그대로 둬요
-  for (const p of (Array.isArray(o.planned) ? o.planned : []).map(cleanPlan).filter(Boolean)) if (p.items.length && p.date >= shift(today(), -KEEPD)) { if (p.date === today()) { if (!plan) setPlan(p); } else if (p.date < today() && !late.some(q => q.date === p.date)) setLate([...late, p].sort((a, b) => a.date < b.date ? -1 : 1)); }
+  for (const p of (Array.isArray(o.planned) ? o.planned : []).map(cleanPlan).filter(Boolean)) if (p.items.length && p.date >= shift(today(), -KEEPD)) { if (p.date === today()) { if (!plan || plan.items.every(i => !i.sets.length)) setPlan({ ...p, items: [...p.items, ...(plan?.items || []).filter(i => !p.items.some(q => q.ex === i.ex))] }); } else if (p.date < today() && !late.some(q => q.date === p.date)) setLate([...late, p].sort((a, b) => a.date < b.date ? -1 : 1)); }
   pull(); merge(real, { sets: live(sets), custom: live(custom), routines: live(routines), deleted: {} }); if (!cfg().body && num(o.settings?.body, 20, 400)) setCfg('body', o.settings.body);
   if (!real.st.rest && o.settings?.rest) { setCfg('rest', cleanRest(o.settings.rest)); restCfg(); } if (!real.st.lastw && typeof o.settings?.lastw === 'boolean') setCfg('lastw', o.settings.lastw);
   if (!real.st.band && o.settings?.band) { setCfg('band', window.GYM_BAND.ok(o.settings.band)); paintBand(); }
@@ -1794,6 +1813,7 @@ function sample() { // 넉 달. 무게가 조금씩 늘고, 두 부위를 함께
   return { ...blank(), sets: out, routines: [ro('r_x1', '가슴 하는 날', 'bench incl fly push'), ro('r_x2', '등 하는 날', 'pd row pull curl'), ro('r_x3', '다리 하는 날', 'sq lp lc calf plank')] };
 }
 function setDemo(on) {
+  ghosts.clear();
   rollover(); if (on === demo) return; mic.drop(); hideToast();
   if (on) { saveDraft(); typed0 = ''; demo = true; S = sample(); planDemo = null; draft.value = ''; } else { demo = false; S = real; draft.value = draftMem; byHand = true; }
   clearTimeout(hopT); focusDemo = {}; useCustom(S.custom); RT.stop(); stack.length = 0; gPart = ''; ym = today().slice(0, 7); pickClear(); day = today(); dayFresh = true; closeType(); grow(); paintBanner(); render(); $$('.scroller').forEach(e => { e.scrollTop = 0; }); if (!on) cloud.wake(); watch();
@@ -1848,14 +1868,23 @@ function notice() {
 
 // ── 연결
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-rk],[data-act],[data-tab],[data-set],[data-slot],[data-plan],[data-big],[data-eg],[data-go]'); if (!b || b.closest('dialog')) return; const q = b.dataset; if (q.set || q.slot) return tapPlate(b, e);
+  const b = e.target.closest('[data-rk],[data-act],[data-tab],[data-set],[data-slot],[data-plan],[data-big],[data-fold],[data-eg],[data-go]'); if (!b) return foldTap(e); if (b.closest('dialog')) return; const q = b.dataset; if (q.set || q.slot) return tapPlate(b, e);
   if (q.rk) { setRange({ key: q.rk }); reRange(); } else if (q.tab) show(q.tab); else if (q.go) { if (tab !== 'log') show('log'); go(q.go); }
   else if (q.plan) { if (!e.detail || !early) slotSheet(+q.plan); }
-  else if (q.big) { if (!e.detail || strayed < 10 && !earlyHop) openBig(q.big); } // 넘기다 스친 것은 누른 게 아니에요
+  else if (q.big) { if (!e.detail || strayed < 10 && !early) openBig(q.big, false, false, !e.detail); } // 넘기다 스친 것은 누른 게 아니에요
+  else if (q.fold) { if (!e.detail || strayed < 10 && !early && performance.now() - downAt < HOLD) openBig(q.fold, false, true, !e.detail); }
   else if (q.eg) { setDraft(q.eg); write(); }
   else ({ settings, guide, period, routines, key: calKey, 'plan-off': planOff, manual: () => picker('운동 고르기', id => manual(id)), 'demo-on': () => setDemo(true), 'demo-off': () => setDemo(false), seen: () => { try { localStorage.setItem('gym.seen', unseen()); } catch { } paintBanner(); } })[q.act]?.();
 });
 /* 길게 눌러 연 창이 손을 떼는 순간 닫히거나, 화면이 바뀐 뒤 같은 자리를 두 번 누른 것이 다른 단추로 가지 않게 */
+/* 큰 운동의 빈 곳을 톡 눌러 접기. 이름·무게 줄, 원판과 그 둘레, 얹어 둔 손가락, 스친 손가락, 둘째 손가락, 멈추려고 짚은 손가락은 아니에요 */
+let rolling = false, rollAt = -1e9, pairAt = -1e9; box.addEventListener('scroll', () => { rollAt = performance.now(); }, { passive: true });
+addEventListener('pointerdown', e => { rolling = performance.now() - rollAt < 120; if (!e.isPrimary) pairAt = performance.now(); }, true);
+function foldTap(e) {
+  const el = e.target.closest?.('#day .ex.big'), now = performance.now(); if (!el || !e.detail || early || rolling || strayed >= 10 || now - downAt > 350 || now - pairAt < 600 || e.target.closest('header,.st') || $('#app').matches('.typing,.up')) return;
+  const x = e.clientX, y = e.clientY, by = 12; for (const b of $$('.sts', el)) { const v = b.getBoundingClientRect(); if (y > v.top - by && y < v.bottom + by && $$('.st', b).some(q => { const r = q.getBoundingClientRect(); return x > r.left - by && x < r.right + by; })) return; }
+  openBig(el.dataset.ex, false, true);
+}
 let eatUp = false, lastTap = { t: -1e9, x: 0, y: 0, k: '' };
 let downAt = 0, downP = null; addEventListener('pointerdown', e => { eatUp = false; downAt = performance.now(); downP = e; }, true);
 let strayed = 0; addEventListener('pointerdown', () => { strayed = 0; }, true); ['pointermove', 'pointerup'].forEach(t => addEventListener(t, e => { if (downP && e.pointerId === downP.pointerId) strayed = Math.max(strayed, Math.hypot(e.clientX - downP.clientX, e.clientY - downP.clientY)); }, true));
