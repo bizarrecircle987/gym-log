@@ -22,6 +22,11 @@ seen = new MutationObserver(() => { host = root.dataset.theme || ''; apply(); })
 seen.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
 night.addEventListener('change', apply);
 addEventListener('storage', e => { if (e.key === 'gym.theme' || e.key === null) { pick = read(); apply(); } });
+// 한 세트에 칠한 띠의 색. 기록(gym.v1)의 설정에서 바로 꺼내, 첫 그림부터 그 색이에요. 색은 css의 [data-band]
+const BANDS = { white: '흰색', red: '빨강', orange: '주황', yellow: '노랑', green: '초록', blue: '파랑', purple: '보라' };
+window.GYM_BAND = { all: BANDS, ok: v => Object.hasOwn(BANDS, v) ? v : 'white', set(v) { root.dataset.band = this.ok(v); } };
+let band = ''; try { band = /"band":"([a-z]+)"/.exec((localStorage.getItem('gym.v1') || '').split('"settings":{').pop())?.[1]; } catch { }
+window.GYM_BAND.set(band);
 window.GYM_SOLO = solo;
 if (!solo) return;
 // 이 사이트의 파일만 써요. 다른 곳으로는 아무것도 보내거나 받지 않아요.

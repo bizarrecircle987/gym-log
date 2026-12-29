@@ -5,7 +5,7 @@
 (function () {
 'use strict';
 var KEY = 'gym.rest', LATE = 5000, KEEP = 15 * 6e4;
-var s = null, cfg = function () { return {}; }, paint = function () { }, tick = 0, ac = null, lock = null, asking = false, mem = null, label = function () { return {}; }, act = function () { }, armed = '', sent = 0, looking = false, hum = null, humFor = 0;
+var s = null, cfg = function () { return {}; }, paint = function () { }, tick = 0, ac = null, lock = null, asking = false, mem = null, label = function () { return {}; }, act = function () { }, armed = '', sent = 0, looking = false, hum = null, humFor = 0, hush = false;
 function num(v) { return typeof v === 'number' && isFinite(v); }
 function read() {
   var o = mem; try { o = JSON.parse(localStorage.getItem(KEY)); } catch (e) { }
@@ -46,20 +46,20 @@ function step() {
   if (s && s.hold == null) {
     var over = Date.now() - s.end;
     if (over > KEEP) { s = null; write(); clearInterval(tick); }
-    else if (over >= 0 && !s.rang && !looking && !(document.hidden && over < 1200)) { var end = s.end, o = read(); if (o && o.end === end && o.rang) s.rang = true; else { s.rang = true; if (document.hidden && can()) { sent = end; post(card()); } else if (over < LATE) once(); write(); } } // 보이는 창이 먼저 울려요
+    else if (over >= 0 && !s.rang && !looking && !hush && !(document.hidden && over < 1200)) { var end = s.end, o = read(); if (o && o.end === end && o.rang) s.rang = true; else { s.rang = true; if (document.hidden && can()) { sent = end; post(card()); } else if (over < LATE) once(); write(); } } // 보이는 창이 먼저 울려요
   }
   arm(); keep(); awake(); paint(view());
 }
 /* 휴대폰 알림. 띄우고 치우는 일은 sw.js 한 곳에서만 해요 (창이 여럿이어도 하나, 보는 창이 있으면 안 띄움) */
 function able() { return !!(window.GYM_SOLO && window.Notification && navigator.serviceWorker && isSecureContext && window.top === window); }
 function can() { return able() && Notification.permission === 'granted' && cfg().note !== false; }
-function post(m) { if (able()) navigator.serviceWorker.ready.then(function (r) { if (r.active) r.active.postMessage(m); }).catch(function () { }); }
+function post(m) { if (able() && !hush) navigator.serviceWorker.ready.then(function (r) { if (r.active) r.active.postMessage(m); }).catch(function () { }); }
 function card() { var c = cfg(), l = label() || {}; return { rest: 'arm', end: s.end, body: l.body || '', vib: c.vib !== false, mute: c.sound === false && c.vib === false, keep: !!(hum && !hum.paused) }; }
 /* 끝나는 시각이나 다음 세트가 바뀌면 다시 맡겨요. 서비스 워커는 한 번에 5분까지만 일해서 1분마다 새로 맡겨요 */
 function arm() {
   var k = '', now = Date.now(), m;
   if (s && s.hold == null && can()) { if (s.end <= now) return; m = card(); k = JSON.stringify(m) + Math.floor((now - s.start) / 6e4); }
-  if (k === armed) return; armed = k; post(k ? m : { rest: 'off' });
+  if (hush || k === armed) return; armed = k; post(k ? m : { rest: 'off' });
 }
 /* 돌아왔을 때: 알림이 이미 울렸으면 또 울리지 않고, 남은 알림은 치워요 */
 function back() {
@@ -130,5 +130,5 @@ function init(o) {
   document.addEventListener('visibilitychange', function () { if (!document.hidden) back(); else if (s) step(); });
   addEventListener('storage', function (e) { if (e.key === KEY) sync(); });
 }
-window.GymTimer = { get able() { return able(); }, off: function () { armed = ''; post({ rest: 'off' }); }, try: function (k) { if (k === 'sound') beep(); else buzz(); }, init: init, start: start, ready: ready, begin: begin, end: end, resume: resume, add: add, toggle: toggle, stop: stop, ring: ring, view: view, has: function (ids) { return !!s && ids.some(function (i) { return s.ids.indexOf(i) >= 0; }); }, get lock() { return lock; } };
+window.GymTimer = { get able() { return able(); }, quiet: function (on) { hush = on; armed = '-'; if (!on) go(); }, try: function (k) { if (k === 'sound') beep(); else buzz(); }, init: init, start: start, ready: ready, begin: begin, end: end, resume: resume, add: add, toggle: toggle, stop: stop, ring: ring, view: view, has: function (ids) { return !!s && ids.some(function (i) { return s.ids.indexOf(i) >= 0; }); }, get lock() { return lock; } };
 })();

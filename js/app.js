@@ -8,7 +8,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const SOLO = window.GYM_SOLO === true; // Claude 없이 혼자 쓰는 웹사이트
 const KEY = 'gym.v1', DRAFT = 'gym.draft', PLAN = 'gym.plan', LATE = 'gym.late', THREE_SRC = 'vendor/three.min.js';
 const LV = ['없음', '적음', '보통', '충분', '많음'], WD = '일월화수목금토';
-const DEF = { quick: false, buzz: true, clack: true, body: null, sync: true, backup: 0, nag: 0, range: { key: '1m', from: '', to: '' }, alias: {}, rest: { on: true, go: true, sec: 90, ex: {}, sound: true, vib: true, awake: true, note: true, keep: false }, lastw: true };
+const DEF = { quick: false, buzz: true, clack: true, band: 'white', body: null, sync: true, backup: 0, nag: 0, range: { key: '1m', from: '', to: '' }, alias: {}, rest: { on: true, go: true, sec: 90, ex: {}, sound: true, vib: true, awake: true, note: true, keep: false }, lastw: true };
 const ico = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 const I = { out: ico('<path d="M9 5H5v14h14v-4M13 4h7v7M20 4l-9 9"/>'), x: ico('<path d="M5 5l14 14M19 5L5 19"/>'), plus: ico('<path d="M12 5v14M5 12h14"/>'), minus: ico('<path d="M5 12h14"/>'), info: ico('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.500M12 7.500v.100"/>'), to: ico('<path d="M4 12h15M13 6l6 6-6 6"/>'), cv: '<svg class="cv" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l8 8-8 8"/></svg>', back: ico('<path d="M15 4l-8 8 8 8"/>'), prev: ico('<path d="M15 4l-8 8 8 8"/>'), next: ico('<path d="M9 4l8 8-8 8"/>'), up: ico('<path d="M12 20V5M5 12l7-7 7 7"/>'), down: ico('<path d="M12 4v15M5 12l7 7 7-7"/>'), pen: ico('<path d="M4 20l1-5L16 4l4 4L9 19z"/>'), dn: '<svg class="dn" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5l6 6 6-6"/></svg>' };
 
@@ -86,14 +86,14 @@ function merge(to, from) {
 
 // ── 휴대폰에 저장
 let real = blank(), S = real, demo = false, lastRaw = null, storeBad = '', canWrite = true;
-const FIELDS = ['quick', 'buzz', 'clack', 'body', 'sync', 'range', 'alias', 'backup', 'nag', 'rest', 'lastw'];
+const FIELDS = ['quick', 'buzz', 'clack', 'band', 'body', 'sync', 'range', 'alias', 'backup', 'nag', 'rest', 'lastw'];
 function parseStore(raw) {
   const o = JSON.parse(raw);
   if (!o || typeof o !== 'object' || o.v !== 1 || !Array.isArray(o.sets)) throw Error('format');
   const r = blank(), g = o.settings || {}, cs = Array.isArray(o.custom) ? o.custom : [], rs = Array.isArray(o.routines) ? o.routines : [];
   r.sets = o.sets.map(cleanSet).filter(Boolean); r.custom = cs.map(cleanEx).filter(Boolean); r.routines = rs.map(cleanRoutine).filter(Boolean); r.deleted = cleanDel(o.deleted);
   r.batches = (Array.isArray(o.batches) ? o.batches : []).filter(Array.isArray).slice(-20);
-  Object.assign(r.settings, { quick: g.quick === true, buzz: g.buzz !== false, clack: g.clack !== false || !num(o.st?.clack, 1, 1e14), /* 직접 끈 적이 있을 때만 꺼요 */ body: num(g.body, 20, 400) ? g.body : null, sync: g.sync !== false, backup: num(g.backup, 0, 1e14) ? g.backup : 0, nag: num(g.nag, 0, 1e14) ? g.nag : 0, rest: cleanRest(g.rest), lastw: g.lastw !== false });
+  Object.assign(r.settings, { quick: g.quick === true, buzz: g.buzz !== false, clack: g.clack !== false || !num(o.st?.clack, 1, 1e14), /* 직접 끈 적이 있을 때만 꺼요 */ band: window.GYM_BAND.ok(g.band), body: num(g.body, 20, 400) ? g.body : null, sync: g.sync !== false, backup: num(g.backup, 0, 1e14) ? g.backup : 0, nag: num(g.nag, 0, 1e14) ? g.nag : 0, rest: cleanRest(g.rest), lastw: g.lastw !== false });
   if (g.range && ['1w', '1m', '3m', '1y', 'custom'].includes(g.range.key)) r.settings.range = { key: g.range.key, from: okDate(g.range.from) ? g.range.from : '', to: okDate(g.range.to) ? g.range.to : '' };
   if (g.alias && typeof g.alias === 'object') for (const k of Object.keys(g.alias)) if (typeof g.alias[k] === 'string') r.settings.alias[k] = g.alias[k];
   for (const k of [...FIELDS, 'batches']) if (num(o.st?.[k], 1, 1e14)) r.st[k] = o.st[k];
@@ -124,7 +124,7 @@ const FULL = '휴대폰에 저장하지 못했어요. 저장 공간을 비우거
 function pull() { // 다른 탭이 저장한 것이 있으면 먼저 합쳐요
   if (!canWrite) return; let now = null; try { now = localStorage.getItem(KEY); } catch { return; }
   if (!now || now === lastRaw) return;
-  try { const p = parseStore(now); if (p.lost && !keepRaw(now)) return; mergeStore(real, p.r); } catch { if (!keepRaw(now)) return; }
+  try { const p = parseStore(now); if (p.lost && !keepRaw(now)) return; mergeStore(real, p.r); paintBand(); } catch { if (!keepRaw(now)) return; }
   lastRaw = now;
 }
 function persist() { // real에는 예시 기록이 들어가지 않아요
@@ -136,6 +136,7 @@ function persist() { // real에는 예시 기록이 들어가지 않아요
   paintBanner(); return ok;
 }
 const stamp = k => { real.st[k] = Math.max(Date.now(), (real.st[k] || 0) + 1); };
+const paintBand = () => { window.GYM_BAND.set(real.settings.band); $$('#s-band button').forEach(b => b.setAttribute('aria-pressed', b.dataset.band === real.settings.band)); };
 function setCfg(k, v) { pull(); real.settings[k] = v; stamp(k); persist(); }
 const setRange = o => setCfg('range', { ...cfg().range, ...o });
 /* 기록이 바뀐 뒤에는 늘 이걸 불러요. */
@@ -483,7 +484,7 @@ function kgHtml(e, kg, timed) {
 }
 const plateNum = x => { if (x.sec == null) return `<b class="nu">${x.reps}</b>`; const [v, u] = short(x.sec); return `<b class="nu t">${v}</b>${u && `<small>${u}</small>`}`; };
 /* 바벨 한 줄: 운동 하나 = 옆에서 본 봉 하나, 원판 하나 = 한 세트. 원판은 무게만큼 크고, 숫자는 횟수, 무게는 바뀌는 곳 아래에.
-   예정도 한 것도 속이 찬 쇠. 한 것에는 표시가 붙어요: <html data-mark> = band 흰 띠 | chalk 분필 체크 | clip 잠금쇠 (index.html의 그 낱말 하나만 바꾸면 돼요). rows = 지금 화면의 줄들 (손짓이 읽어요). bare = 세트가 없는 빈 봉 (저장하지 않아요) */
+   예정도 한 것도 속이 찬 쇠. 한 것에는 띠를 칠해요: <html data-band> = 설정의 띠 색 (boot.js, css). rows = 지금 화면의 줄들 (손짓이 읽어요). bare = 세트가 없는 빈 봉 (저장하지 않아요) */
 const rows = new Map(), bare = new Map(), bk = (d, ex) => `${d}|${ex}`;
 const shape = x => ({ kg: x.kg || 0, reps: x.reps ?? null, sec: x.sec ?? null });
 const barKind = e => !e ? '' : BAR.has(e.id) ? 'bar' : /(^|_)db_|kettlebell|goblet|kickback|hammer_curl|arnold|lateral_raise|front_raise/.test(e.id) || /덤벨|케틀벨/.test(e.name) ? 'db' : '';
@@ -493,22 +494,20 @@ refKg.first = new Map(); // 처음 하는 운동은 처음 본 무게가 기준
 const plateIn = q => q.u ? `<b class="nu">${q.n}</b><small>${q.u}</small>` : `<b class="nu">${q.n}</b>`;
 const plateVars = q => `--x:${q.x}px;--w:${q.w}px;--h:${q.h}px;--fs:${q.fs}px`;
 const labelHtml = b => b.labels.map(l => `<span${l.row ? ' class="r2"' : ''} style="left:${l.x}px">${esc(l.t)}</span>`).join('');
-const markOf = () => document.documentElement.dataset.mark || 'chalk', CLIP = 13;
-const layRow = (r, sets, n = r.nd) => B.lay(sets, { W: $('#logscroll').clientWidth, ref: r.ref, name: x => kgName(r.e, x), cut: markOf() === 'clip' ? { n, w: CLIP } : null });
-const clipHtml = (x, key) => x == null ? '' : `<i class="clip"${key ? ` data-key="${esc(key)}"` : ''} aria-hidden="true" style="--x:${x}px"></i>`;
+const layRow = (r, sets) => B.lay(sets, { W: $('#logscroll').clientWidth, ref: r.ref, name: x => kgName(r.e, x) });
 /* 빈 봉의 원판은 꽂혀 있지 않아요: 봉 끝에서 기다려요 */
 const waitAt = q => $('#logscroll').clientWidth - B.END - q.w;
 function exHtml(ex, ss, todo, next) { // ss: 한 세트, todo: 아직 안 한 칸
   const e = D.byId(ex), name = exName(ex), nm = `<h2${name.length > 9 ? ' class="lg"' : ''}>${esc(name)}</h2>`, slot = {}; if (ss.length) for (const i of (day === today() && getPlan()?.items) || []) for (const x of i.sets) if (x.id) slot[x.id] = x.k;
   const qs = [...ss.map(s => ({ s, x: s, key: slot[s.id] || s.id })), ...todo.map(o => ({ o, x: o.x, key: o.x.k }))], gh = !qs.length, x0 = todo[0]?.x || ss[ss.length - 1] || bare.get(bk(day, ex));
-  const r = { ex, e, qs, gh, nd: ss.length, last: shape(gh ? x0 : qs[qs.length - 1].x), ref: refKg(ex, gh ? x0 : qs[0].x) }; rows.set(ex, r);
+  const r = { ex, e, qs, gh, last: shape(gh ? x0 : qs[qs.length - 1].x), ref: refKg(ex, gh ? x0 : qs[0].x) }; rows.set(ex, r);
   const at = layRow(r, gh ? [x0] : qs.map(q => q.x)), w = kgHtml(e, x0.kg, x0.sec != null);
   return `<section class="ex${todo.length ? ' todo' : ''}" data-ex="${esc(ex)}"><header>${e ? `<button class="exn" data-exi="${esc(ex)}" aria-label="${esc(e.name)}, 쓰는 근육 보기">${nm}${I.cv}</button>` : `<div class="exn">${nm}</div>`}${todo.length ? `<button class="kg" data-plan="${todo[0].a}" aria-label="${esc(name)} ${esc(kgName(e, x0))}${x0.kg ? 'kg' : ''}, 할 세트 바꾸기">${w}</button>` : `<span class="kg">${w}</span>`}</header>${at.map((b, j) => `<div class="bbl"><div class="sts">${b.plates.map(p => {
     const q = qs[p.i], c = `<span class="c${p.rot ? ' rot' : ''}">${plateIn(p)}</span>`;
     if (gh) return `<div class="st off gh" data-i="0" style="${plateVars({ ...p, x: waitAt(p) })}">${c}</div><p class="gt">${lastOf(ex) ? '지난번 기록' : '첫 세트'}</p>`;
     return q.s ? `<button class="st${p.thin ? ' thin' : ''}" data-set="${q.s.id}" data-i="${p.i}" data-key="${q.key}" style="${plateVars(p)}" aria-label="${p.i + 1}세트, ${esc(setText(q.s))} 했어요. 누르면 빠지고, 꾹 누르면 고쳐요">${c}</button>`
       : `<button class="st off${next && q.x === next.x ? ' next' : ''}${p.thin ? ' thin' : ''}" data-slot="${q.o.a},${q.o.b}" data-i="${p.i}" data-key="${q.key}" style="${plateVars(p)}" aria-label="${p.i + 1}세트, ${esc(setText({ ...q.x, ex }))} 예정. 누르면 한 걸로 적어요">${c}</button>`;
-  }).join('')}${gh ? '' : clipHtml(b.clip, 'clip' + j + '|' + ex)}</div><div class="wl">${labelHtml(b)}</div></div>`).join('')}</section>`;
+  }).join('')}</div><div class="wl">${labelHtml(b)}</div></div>`).join('')}</section>`;
 }
 const nextSlot = () => { const todo = openSlots(getPlan()), t = today(), l = S.sets.filter(s => s.date === t).sort((a, b) => a.ts - b.ts).pop(); return (l && todo.find(o => o.ex === l.ex)) || todo[0] || null; };
 let dayFresh = true; // 날짜·화면을 새로 열 때만 안내 줄을 넣고 빼요. 누르는 도중에 화면이 밀리지 않게
@@ -632,7 +631,7 @@ const iron = (() => {
   const SET = 95, live = new Set(), xOf = el => parseFloat(el.style.getPropertyValue('--x')), T = (x, a = 1, b = 1) => `translate3d(${x}px,0,0) scale(${a},${b})`;
   const find = k => $$('#day .st').find(x => x.dataset.key === k || x.dataset.set === k);
   function knock(f) { // 옆 원판들이 차례로 밀리고, 멀수록 덜 밀려요
-    const el = f.get(), box = el?.parentElement; if (!box || calm()) return; const a = 2.5 + 2 * f.heft, x = xOf(el), near = [...box.querySelectorAll('.st:not(.inc),.clip')].filter(q => q !== el && xOf(q) < x).sort((p, q) => xOf(q) - xOf(p));
+    const el = f.get(), box = el?.parentElement; if (!box || calm()) return; const a = 2.5 + 2 * f.heft, x = xOf(el), near = [...box.querySelectorAll('.st:not(.inc)')].filter(q => q !== el && xOf(q) < x).sort((p, q) => xOf(q) - xOf(p));
     near.forEach((q, i) => { const d = a * .8 ** i; if (d > .4) q.animate([{ translate: '0' }, { translate: `${-d}px`, offset: .32, easing: 'ease-in-out' }, { translate: `${d * .25}px`, offset: .72 }, { translate: '0' }], { duration: SET, delay: Math.min(i, 6) * 5, easing: 'ease-out' }); });
     box.classList.remove('clk'); void box.offsetWidth; box.classList.add('clk'); setTimeout(() => box.classList.remove('clk'), 160);
   }
@@ -738,7 +737,7 @@ const bars = (() => {
     clearTimeout(h.t); holdOff(); clearToast(h); const n = h.r.qs.length, box = sts(h.el);
     if (h.m === 'add') {
       if (n >= MAX) { h.m = 'dead'; h.used = true; re(box, 'shk'); toast(`한 운동에 ${MAX}세트까지 넣어요`); return; }
-      const seat = layRow(h.r, [...h.r.qs.map(q => q.x), h.r.last], h.r.nd + (day === today() ? 0 : 1)).pop().plates.pop(), W = $('#logscroll').clientWidth, el = document.createElement('div'); el.className = 'st inc off mv' + (seat.thin ? ' thin' : ''); el.innerHTML = `<span class="c${seat.rot ? ' rot' : ''}">${plateIn(seat)}</span>`; h.sx = h.r.gh ? waitAt(seat) : W + 6; put(el, { x: h.sx + 'px', w: seat.w + 'px', h: seat.h + 'px', fs: seat.fs + 'px' });
+      const seat = layRow(h.r, [...h.r.qs.map(q => q.x), h.r.last]).pop().plates.pop(), W = $('#logscroll').clientWidth, el = document.createElement('div'); el.className = 'st inc off mv' + (seat.thin ? ' thin' : ''); el.innerHTML = `<span class="c${seat.rot ? ' rot' : ''}">${plateIn(seat)}</span>`; h.sx = h.r.gh ? waitAt(seat) : W + 6; put(el, { x: h.sx + 'px', w: seat.w + 'px', h: seat.h + 'px', fs: seat.fs + 'px' });
       if (h.r.gh) plate(h.el, 0).style.visibility = 'hidden'; box.append(el); h.inc = el; h.seat = seat; h.W = W;
     } else {
       h.i = Math.max(0, n - 1); h.pl = plate(h.el, h.i); h.at = parseFloat(h.pl.style.getPropertyValue('--x')); h.pl.classList.add('mv'); // 한 것도 예정도 똑같이 빠져요. 되돌리기 8초
@@ -820,13 +819,13 @@ const bars = (() => {
 })();
 /* 바벨 쓰는 법: 움직이는 작은 보기 하나. 줄을 누르면 그 손짓을 다시 보여 줘요. 움직임을 줄인 휴대폰에서는 멈춘 그림 */
 function barGuide() {
-  const L = [['왼쪽으로 밀기', '한 세트 넣기. 앞 원판과 같은 무게로'], ['한 번 누르기', '끝낸 세트로 바꾸기. ' + { band: '흰 띠가', chalk: '분필 체크가', clip: '잠금쇠가' }[markOf()] + ' 붙어요'], ['끝낸 원판 누르기', '그 세트가 바로 빠져요'], ['꾹 누른 채 위아래로', '예정 원판의 횟수. 그대로 떼면 지우기'], ['두 손가락으로 벌리기', '같이 대고 벌리면 무겁게, 오므리면 가볍게'], ['오른쪽으로 밀기', '마지막 원판 빼기. 한 것도 바로 빠져요']], calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const L = [['왼쪽으로 밀기', '한 세트 넣기. 앞 원판과 같은 무게로'], ['한 번 누르기', '끝낸 세트로 바꾸기. 띠가 붙어요'], ['끝낸 원판 누르기', '그 세트가 바로 빠져요'], ['꾹 누른 채 위아래로', '예정 원판의 횟수. 그대로 떼면 지우기'], ['두 손가락으로 벌리기', '같이 대고 벌리면 무겁게, 오므리면 가볍게'], ['오른쪽으로 밀기', '마지막 원판 빼기. 한 것도 바로 빠져요']], calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   const d = sheet('바벨 쓰는 법', `<div id="bg" aria-hidden="true"><div class="bbl"><div class="sts"></div></div><p id="bg-n"></p></div><div class="rows">${L.map(([a, b], i) => `<button class="go" data-g="${i}" aria-pressed="${!i}"><span>${a}<em>${b}</em></span></button>`).join('')}</div><p class="note" style="padding-top:16px;border-top:1px solid var(--line)">끝낸 원판의 숫자는 꾹 눌렀다 떼면 고칠 수 있어요. 잘못 바꾸거나 빼면 8초 안에 되돌리기를 눌러요. 밀지 않고 넣으려면 운동 이름을 눌러 ‘이 운동 기록하기’. 소리와 진동은 설정에서 꺼요.</p>`, '', { cls: 'tall' });
   const box = d.querySelector('.sts'), say = d.querySelector('#bg-n'); let k = 0, k0 = 0, t0 = performance.now(); const KEY = [0, 1, 5, 2, 3, 4]; // 줄 → 그림
   const draw = t => { k = KEY[k0]; // t 0~1: 그 손짓의 처음부터 끝까지. 순서대로 이어지는 한 이야기예요
-    const W = box.clientWidth, e = clamp01((t - .15) / .5), z = e * e * (3 - 2 * e), drop = clamp01((t - .15) / .34) * .55 + Math.pow(clamp01((t - .49) / .05), 2) * .45, n = 3, w = k === 3 ? 60 + 2.5 * Math.round(z * 4) : 60, r = k === 2 ? 10 + Math.round(z * 3) : 10, solid = k === 4 || k === 5 || k === 1 && t > .45, nd = solid ? 3 : 2, sets = [10, 10, 10].map((v, i) => ({ kg: i === 2 ? w : 60, reps: i === 2 ? r : v, sec: null })), bar = B.lay(sets, { W: W + 24, ref: 60, cut: markOf() === 'clip' ? { n: nd, w: CLIP } : null })[0], at = bar.plates, l = at[n - 1], out = [];
+    const W = box.clientWidth, e = clamp01((t - .15) / .5), z = e * e * (3 - 2 * e), drop = clamp01((t - .15) / .34) * .55 + Math.pow(clamp01((t - .49) / .05), 2) * .45, n = 3, w = k === 3 ? 60 + 2.5 * Math.round(z * 4) : 60, r = k === 2 ? 10 + Math.round(z * 3) : 10, solid = k === 4 || k === 5 || k === 1 && t > .45, nd = solid ? 3 : 2, sets = [10, 10, 10].map((v, i) => ({ kg: i === 2 ? w : 60, reps: i === 2 ? r : v, sec: null })), bar = B.lay(sets, { W: W + 24, ref: 60 })[0], at = bar.plates, l = at[n - 1], out = [];
     const x = k === 0 ? W + 10 + (l.x - W - 10) * drop : k === 4 ? l.x + (W + 10 - l.x) * z : l.x, s = k === 2 && t > .1 && t < .85 ? 1.15 : k === 3 && t < .85 ? 1.1 + z * .2 : 1, bump = k === 0 && t > .54 && t < .58 ? -3 : 0;
-    const gone = k === 5 && t > .5; at.forEach((q, i) => gone && i === 2 && t > .56 || out.push(`<div class="st mv${i < nd ? '' : ' off'}${i === 2 && s > 1 ? ' hold' : ''}" style="${plateVars({ ...q, x: (i === 2 ? x : q.x) + bump })};--s:${i === 2 ? gone ? 1 - (t - .5) * 5 : s : 1}"><span class="c">${plateIn(q)}</span></div>`)); out.push(clipHtml(k === 4 && z > .1 || gone ? at[1].x + at[1].w + 1 : bar.clip));
+    const gone = k === 5 && t > .5; at.forEach((q, i) => gone && i === 2 && t > .56 || out.push(`<div class="st mv${i < nd ? '' : ' off'}${i === 2 && s > 1 ? ' hold' : ''}" style="${plateVars({ ...q, x: (i === 2 ? x : q.x) + bump })};--s:${i === 2 ? gone ? 1 - (t - .5) * 5 : s : 1}"><span class="c">${plateIn(q)}</span></div>`));
     const cx = x + l.w / 2, dot = (a, b, on = 1) => `<i class="dot" style="left:${a}px;top:${b}px;opacity:${on}"></i>`, on = t < .8 ? 1 : 0;
     if (k === 0 || k === 4) out.push(dot(cx, 60, on)); if (k === 1 || k === 5) out.push(dot(cx, 60, t > .3 && t < .6 ? 1 : .35)); if (k === 2) out.push(dot(cx, 66 - z * 48, on)); if (k === 3) out.push(dot(cx - 18 - z * 22, 74 + z * 14, on), dot(cx + 18 + z * 22, 24 - z * 14, on));
     box.innerHTML = out.join(''); say.textContent = k === 2 ? `${r}회` : k === 3 ? `${kgf(w)}kg` : k === 1 ? (solid ? '했어요' : '예정') : k === 5 ? (gone ? '빠졌어요' : '했어요') : L[k0][0];
@@ -1639,7 +1638,7 @@ const letGo = e => {
 addEventListener('pointerup', letGo); addEventListener('pointercancel', letGo);
 
 // ── 설정
-const backupJson = () => JSON.stringify({ app: 'gym', v: 1, exported: new Date().toISOString(), sets: real.sets, custom: real.custom, routines: real.routines, deleted: real.deleted, planned: [plan, ...late].filter(Boolean).map(leftOver).filter(p => p.items.length), settings: { body: real.settings.body, alias: real.settings.alias, rest: real.settings.rest, lastw: real.settings.lastw } });
+const backupJson = () => JSON.stringify({ app: 'gym', v: 1, exported: new Date().toISOString(), sets: real.sets, custom: real.custom, routines: real.routines, deleted: real.deleted, planned: [plan, ...late].filter(Boolean).map(leftOver).filter(p => p.items.length), settings: { body: real.settings.body, alias: real.settings.alias, rest: real.settings.rest, lastw: real.settings.lastw, band: real.settings.band } });
 // 공유는 .json을 받지 않는 휴대폰이 많아, 안 되면 .txt로 보내요 (불러오기는 둘 다 돼요)
 function shareFile() {
   for (const [x, type] of [['json', 'application/json'], ['txt', 'text/plain']]) try { const f = new File([backupJson()], `운동기록-${today()}.${x}`, { type }); if (navigator.canShare?.({ files: [f] })) return f; } catch { }
@@ -1650,7 +1649,7 @@ function settings() {
   const d = sheet('설정', `<div class="set"><div class="seg" id="s-theme" role="group" aria-label="화면 밝기">${[['light', '낮'], ['dark', '밤'], ['auto', '휴대폰대로']].map(([k, t]) => `<button data-tm="${k}" aria-pressed="${window.GYM_THEME.pick === k}">${t}</button>`).join('')}</div></div>
 <div class="set" id="s-rest"></div>
 <div class="set"><h3>적기</h3>${sw('s-quick', c.quick, '확실하면 바로 저장', '모두 알아들었으면 확인하지 않고 적어요')}<label class="kv"><b>내 몸무게<em>맨몸 운동 계산에만 써요. 비우면 70kg</em></b>${numIn('s-body', c.body, 'kg', 'decimal', '몸무게').replace('<label', '<span').replace('</label>', '</span>')}</label></div>
-<div class="set"><h3>바벨</h3>${row('s-bar', '바벨 쓰는 법')}${sw('s-buzz', c.buzz, '손끝 진동')}${sw('s-clack', c.clack, '원판 소리')}</div>
+<div class="set"><h3>바벨</h3>${row('s-bar', '바벨 쓰는 법')}<div class="kv" id="s-band" role="group" aria-labelledby="s-bandn"><b id="s-bandn">띠 색</b><div>${Object.entries(window.GYM_BAND.all).map(([k, t]) => `<button data-band="${k}" aria-label="${t}" aria-pressed="${c.band === k}"></button>`).join('')}</div></div>${sw('s-buzz', c.buzz, '손끝 진동')}${sw('s-clack', c.clack, '원판 소리')}</div>
 <div class="set"><h3>내 기록</h3>${SOLO ? '' : `${sw('s-sync', c.sync, '온라인 저장', '다른 기기에서도 같은 기록이 보여요')}<p class="note" id="sync-why"></p>${row('s-wipe', '온라인에 올린 기록 지우기', '', c.sync ? ' hidden' : '')}`}${row('s-save', '백업 파일 저장', SOLO ? '기록은 이 휴대폰에만 있어요. 가끔 남겨 두세요' : '')}${SOLO && shareFile() ? row('s-share', '백업을 다른 앱으로 보내기') : ''}${row('s-load', '백업 불러오기')}${kept().length ? row('s-kept', '읽지 못한 원본 보기') : ''}<div id="s-io"></div><input type="file" id="s-file" class="sr" tabindex="-1" aria-label="백업 파일" accept=".json,application/json,text/plain"></div>
 <div class="set" id="s-custom"></div>
 <div class="set"><h3>앱</h3>${SOLO ? `<div id="s-solo"${solo.installed() ? ' hidden' : ''}>${window.GYM_INSTALL ? '' : '<p class="note">홈 화면에 두려면 Chrome 메뉴(⋮)의 ‘홈 화면에 추가’를 눌러 주세요.</p>'}${row('s-inst', '앱으로 설치', '홈 화면에서 바로 열어요', window.GYM_INSTALL ? '' : ' hidden')}</div>` : ''}${row('s-pics', '그림과 소리 출처')}${row('s-del', '모두 지우기', '기록, 루틴, 내가 만든 운동')}<div id="s-delbox"></div>${SOLO ? '<p class="note" style="padding-top:16px;border-top:1px solid var(--line)">말한 소리는 글로 바꾸려고 Chrome이 Google에 보내요. 앱은 소리를 저장하지 않아요.</p>' : ''}</div>`, '', { cls: 'tall' }); restSet(d.querySelector('#s-rest'));
@@ -1660,7 +1659,7 @@ function settings() {
   else q('#s-sync').onclick = () => { setCfg('sync', !cfg().sync); cloud.apply(); };
   if (!SOLO) q('#s-wipe').onclick = () => confirmSheet('온라인 기록을 지울까요?', '온라인 사본만 지워요. 휴대폰 기록은 그대로 남아요. 다른 기기에서 온라인 저장이 켜져 있으면 그 기기의 기록이 다시 올라갈 수 있어요.', '온라인에서 지우기', () => (toast('온라인 기록을 지우고 있어요'), cloud.wipe().then(n => toast(n ? '온라인 기록을 지웠어요' : '온라인에 올린 기록이 없어요'), e => toast(e instanceof Error ? e.message : '지우지 못했어요. 잠시 뒤 다시 해 주세요.'))));
   q('#s-quick').onclick = e => { setCfg('quick', !cfg().quick); e.currentTarget.setAttribute('aria-checked', cfg().quick); };
-  q('#s-bar').onclick = () => barGuide(); q('#s-buzz').onclick = e => { setCfg('buzz', !cfg().buzz); e.currentTarget.setAttribute('aria-checked', cfg().buzz); buzz(18); }; q('#s-clack').onclick = e => { setCfg('clack', !cfg().clack); e.currentTarget.setAttribute('aria-checked', cfg().clack); if (cfg().clack) CL.load().then(() => CL.hit(60)); };
+  q('#s-bar').onclick = () => barGuide(); q('#s-band').onclick = e => { const b = e.target.closest('button'); if (b) { setCfg('band', b.dataset.band); paintBand(); } }; q('#s-buzz').onclick = e => { setCfg('buzz', !cfg().buzz); e.currentTarget.setAttribute('aria-checked', cfg().buzz); buzz(18); }; q('#s-clack').onclick = e => { setCfg('clack', !cfg().clack); e.currentTarget.setAttribute('aria-checked', cfg().clack); if (cfg().clack) CL.load().then(() => CL.hit(60)); };
   q('#s-body').onchange = e => { const v = read(e.target); if (e.target.value.trim() && !(v >= 20 && v <= 400)) { toast('20에서 400 사이로 적어 주세요'); e.target.value = cfg().body ?? ''; return; } setCfg('body', v || null); kc = null; render(); };
   const copyBox = (why, raw) => { io.innerHTML = `<p class="note" style="margin-top:8px">${esc(why)} 아래 글을 복사해 메모장 같은 곳에 붙여 두세요.</p><textarea id="s-out" readonly aria-label="백업 글"></textarea><button class="btn line" id="s-copy">복사</button>`; q('#s-out').value = raw || backupJson(); q('#s-copy').onclick = () => { const t = q('#s-out'); (navigator.clipboard?.writeText(t.value) || Promise.reject()).then(() => toast('복사했어요'), () => { t.focus(); t.select(); toast('글을 길게 눌러 복사해 주세요'); }); }; };
   if (q('#s-kept')) q('#s-kept').onclick = () => copyBox('읽지 못해 따로 보관한 원본이에요.', kept().map(k => localStorage.getItem(k)).join('\n'));
@@ -1729,6 +1728,7 @@ function importText(t) {
   for (const p of (Array.isArray(o.planned) ? o.planned : []).map(cleanPlan).filter(Boolean)) if (p.items.length && p.date >= shift(today(), -KEEPD)) { if (p.date === today()) { if (!plan) setPlan(p); } else if (p.date < today() && !late.some(q => q.date === p.date)) setLate([...late, p].sort((a, b) => a.date < b.date ? -1 : 1)); }
   pull(); merge(real, { sets: live(sets), custom: live(custom), routines: live(routines), deleted: {} }); if (!cfg().body && num(o.settings?.body, 20, 400)) setCfg('body', o.settings.body);
   if (!real.st.rest && o.settings?.rest) { setCfg('rest', cleanRest(o.settings.rest)); restCfg(); } if (!real.st.lastw && typeof o.settings?.lastw === 'boolean') setCfg('lastw', o.settings.lastw);
+  if (!real.st.band && o.settings?.band) { setCfg('band', window.GYM_BAND.ok(o.settings.band)); paintBand(); }
   // 배운 운동 이름: 아는 운동만 받고, 이 휴대폰에서 고른 것은 그대로 둬요
   useCustom(real.custom); const al = o.settings?.alias, mine = cfg().alias, more = {};
   if (al && typeof al === 'object' && !Array.isArray(al)) for (const [k, v] of Object.entries(al).slice(0, 1000)) { const n = norm(k); if (n && n.length <= 60 && typeof v === 'string' && !Object.hasOwn(mine, n) && D.byId(v) && !D.byId(v).hidden) more[n] = v; }
@@ -1761,15 +1761,25 @@ function setDemo(on) {
 // ── 혼자 쓰는 웹사이트(SOLO)일 때: 설치, 오프라인, 백업 알림
 const solo = (() => {
   if (!SOLO) return { saved() { }, notice: () => null };
-  let reg = null, wait = null, going = false, asked = false;
+  let reg = null, wait = null, going = false, asked = false, left = false;
   const installed = () => matchMedia('(display-mode: standalone)').matches;
   const offer = w => { if (!w || !navigator.serviceWorker.controller) return; wait = w; notice(); };
+  const leave = () => { if (!left) { left = true; saveDraft(); location.reload(); } }; // 한 번만
+  /* 새 버전으로 바꾸기. 바꾸는 동안 이 화면은 sw.js에 말을 걸지 않아요: 말을 들은 앞 버전은 30초쯤 더 버텨요. 다른 창이 이미 바꿨으면 새로 열기만 해요 */
+  async function swap() {
+    if (going) return; saveDraft(); going = true; RT.quiet(true); notice(); let told = null;
+    for (let i = 0; i < 400; i++) {
+      const w = reg?.waiting || wait; if (!reg?.waiting && ['activating', 'activated', 'redundant'].includes(w.state)) return leave();
+      if (w !== told) { told = w; w.postMessage('go'); } await new Promise(f => setTimeout(f, 250));
+    }
+    going = false; RT.quiet(false); notice(); // 100초가 지나도 안 되면 다시 누를 수 있게
+  }
   if ('serviceWorker' in navigator && isSecureContext && top === self) {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => {
       reg = r; offer(r.waiting);
-      r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); }); });
+      const coming = () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); }); }; coming(); r.addEventListener('updatefound', coming);
     }).catch(e => console.warn('오프라인 준비 실패', e));
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (going) location.reload(); });
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (going) leave(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) reg?.update().catch(() => { }); });
   }
   addEventListener('gym-install', () => { const b = $('#s-inst'); if (b) b.hidden = !window.GYM_INSTALL; });
@@ -1779,7 +1789,8 @@ const solo = (() => {
     saved() { if (asked || !real.sets.length) return; asked = true; navigator.storage?.persist?.().catch(() => { }); }, // 브라우저가 기록을 함부로 치우지 않게 부탁해요
     async install() { const e = window.GYM_INSTALL; if (!e) return; window.GYM_INSTALL = null; e.prompt(); const r = await e.userChoice; $('#s-inst')?.toggleAttribute('hidden', true); if (r?.outcome === 'accepted') toast('홈 화면에 앱을 만들고 있어요'); },
     notice() { // 한 줄로, 가장 중요한 것 하나만
-      if (wait && canWrite && storeBad !== FULL) return { t: '새 버전이 나왔어요.', b: '바꾸기', go() { saveDraft(); going = true; RT.off(); wait.postMessage('go'); } };
+      if (going) return { t: '새 버전으로 바꾸고 있어요.' };
+      if (wait && canWrite && storeBad !== FULL) return { t: '새 버전이 나왔어요.', b: '바꾸기', go: swap };
       if (noteAsk()) return { t: '다른 앱을 볼 때도 쉬기가 끝나면 알릴까요?', b: '켜기', go: askNote, x() { try { localStorage.setItem(NOTEOFF, '1'); } catch { } notice(); } };
       const base = Math.max(cfg().backup || 0, cfg().nag || 0), fresh = real.sets.filter(s => s.u > base); if (!fresh.length) return null;
       const from = base || Math.min(...fresh.map(s => s.u)); if (fresh.length < 30 && Date.now() - from < 14 * DAY) return null;
@@ -1790,8 +1801,8 @@ const solo = (() => {
 let noticeAt = -1e9;
 function notice() {
   const n = demo ? null : solo.notice(), p = $('#notice'); if (n && (p.hidden || p.firstChild?.textContent !== n.t)) noticeAt = performance.now(); p.hidden = !n; if (!n) { p.innerHTML = ''; return; }
-  p.innerHTML = `<span>${esc(n.t)}</span><button class="link"${n.go === askNote ? ' data-ask' : ''}>${esc(n.b)}</button>${n.x ? `<button class="ic" aria-label="알림 닫기">${I.x}</button>` : ''}`;
-  p.children[1].onclick = n.go; if (n.x) p.children[2].onclick = n.x;
+  p.innerHTML = `<span>${esc(n.t)}</span>${n.b ? `<button class="link"${n.go === askNote ? ' data-ask' : ''}>${esc(n.b)}</button>` : ''}${n.x ? `<button class="ic" aria-label="알림 닫기">${I.x}</button>` : ''}`;
+  if (n.b) p.children[1].onclick = n.go; if (n.x) p.children[2].onclick = n.x;
 }
 
 // ── 연결
@@ -1848,7 +1859,7 @@ addEventListener('hashchange', () => show({ '#graph': 'graph', '#body': 'body' }
 
 function start(hot) {
   load(); loadPlan(); retire(); const h = hot && typeof hot === 'object' ? hot : {};
-  if (h.data) try { mergeStore(real, parseStore(h.data).r); } catch { }
+  if (h.data) try { mergeStore(real, parseStore(h.data).r); } catch { } paintBand();
   let dr = ''; try { dr = localStorage.getItem(DRAFT) || ''; } catch { } draft.value = draftMem = typeof h.draft === 'string' && h.draft ? h.draft : dr;
   if (okDate(h.day) && h.day <= today()) day = h.day;
   useCustom(S.custom); paintBanner(); if (draft.value.trim()) openType(false); else grow(); RT.init({ cfg: () => cfg().rest, paint: paintRest, label: restLabel, open: () => { document.querySelectorAll('dialog[open]').length || (show('log'), go(today())); } }); CL.init(() => cfg().clack); show(h.tab || { '#graph': 'graph', '#body': 'body' }[location.hash] || 'log'); cloud.run();

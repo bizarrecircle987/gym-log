@@ -56,7 +56,7 @@ dialog .seg{margin:0}
 
 /* 머리: 큰 제목 하나, 숫자 하나 */
 #banner{position:relative;padding:4px var(--g);background:var(--act);color:var(--acti);font-size:var(--t3);line-height:1.35;display:flex;gap:12px;align-items:center;justify-content:space-between}#banner button{font-weight:800;flex:none;min-width:48px;text-align:end}
-#notice{display:flex;align-items:center;margin:0 var(--g) 16px;padding-left:16px;font-size:var(--t3);line-height:1.35;background:var(--field);border-radius:var(--r)}#notice span{flex:1}
+#notice{display:flex;align-items:center;min-height:48px;margin:0 var(--g) 16px;padding-left:16px;font-size:var(--t3);line-height:1.35;background:var(--field);border-radius:var(--r)}#notice span{flex:1}
 .top{padding:24px var(--g) 16px;position:relative}.top h1{font-size:36px;line-height:1.15}.top p{color:var(--soft)}.top h1+p{margin-top:4px}
 .top.log{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;padding-bottom:8px}.top.log h1{grid-row:1/3}.top.log h1{display:grid;grid-template-rows:56px 48px;align-items:center;justify-items:start}
 #d-main{font-size:48px;line-height:1;white-space:nowrap}#d-main.far{font-size:36px}.dt{display:flex;align-items:center;gap:8px;font:500 var(--t2)/1.2 var(--txt);color:var(--soft);white-space:nowrap}
@@ -237,6 +237,9 @@ dialog textarea{width:100%;border:0;border-radius:var(--r);background:var(--fiel
 .kv{display:flex;align-items:center;gap:8px;min-height:64px;border-top:1px solid var(--line);font-weight:800}.kv>b{flex:1;line-height:1.3}.kv em{display:block;font-weight:500;font-size:var(--t3);color:var(--soft)}.kv .un{width:104px}
 .stp{display:flex;align-items:center}.stp button{width:48px;height:48px;display:grid;place-items:center;background:var(--field);border-radius:var(--r)}.stp button svg{width:18px;height:18px}.stp p{width:64px;text-align:center;font-size:var(--t1);font-variant-numeric:tabular-nums}
 
+#s-band{flex-wrap:wrap;gap:0 8px;padding:8px 0}#s-band b{white-space:nowrap;flex:1 0 auto}#s-band div{display:flex;flex:1 1 308px;max-width:340px;margin:0 -10px}#s-band button{flex:1;min-width:44px;display:grid;place-items:center}
+#s-band button::before{content:"";width:28px;height:28px;border-radius:50%;background:var(--band);box-shadow:inset 0 0 0 1px rgb(0 0 0/.35)}#s-band [aria-pressed=true]::before{outline:3px solid var(--ink);outline-offset:3px}
+
 #toast{position:fixed;inset:auto 12px auto;margin:0 auto;width:auto;max-width:480px;border:0;border-radius:var(--r);padding:4px 4px 4px 16px;background:var(--act);color:var(--acti);font-weight:800;font-size:15px;line-height:1.35;box-shadow:0 2px 12px rgb(0 0 0/.35)}
 #toast:popover-open{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:56px}
 #toast button{padding:0 12px;font-weight:800;flex:none;text-decoration:underline;text-underline-offset:4px}
@@ -249,28 +252,24 @@ dialog textarea{width:100%;border:0;border-radius:var(--r);background:var(--fiel
 .bbl .st{position:absolute;left:0;top:50%;width:var(--w);height:var(--h);min-height:0;margin-top:calc(var(--h)/-2);transform:translate3d(var(--x),0,0) scale(var(--s,1));transition:transform .2s cubic-bezier(.2,1.2,.4,1),width .18s,height .18s,margin-top .18s,opacity .15s}
 .st::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:7px;background:linear-gradient(90deg,#667176 0,#434c50 10%,#2a3033 34%,#1f2426 74%,#121517 100%) #2a3033;box-shadow:0 0 0 1px rgb(0 0 0/.35),0 3px 6px rgb(0 0 0/.35),inset 0 2px 0 rgb(255 255 255/.22),inset 0 -2px 0 rgb(0 0 0/.4)}
 .st::after{content:"";position:absolute;inset:8px 0;z-index:-1;border-top:1px solid rgb(255 255 255/.16);border-bottom:1px solid rgb(0 0 0/.5);pointer-events:none}
-/* 예정: 맨 무쇠에 조용한 숫자. 한 것: 밝은 숫자와 표시(html의 data-mark). 다음에 할 것: 뜨거운 색 테두리 */
+/* 예정: 맨 무쇠에 조용한 숫자. 한 것: 쇠에 칠한 띠와 짙은 숫자. 다음에 할 것: 뜨거운 색 테두리 */
 .st.next{z-index:1}.st.next::before{outline:3px solid light-dark(#c4501f,#fb9950);outline-offset:1px}.thin.next::before{outline-width:2px;outline-offset:0}
-/* 1 흰 띠 */
-[data-mark=band] .bbl .st:not(.off){color:#0d1112}[data-mark=band] .bbl .st:not(.off)::after{inset:calc(50% - 17px) 0;border:0;background:#e9eded;box-shadow:0 0 0 1px rgb(0 0 0/.5)}
-/* 2 분필 체크 */
-[data-mark=chalk] .bbl .st:not(.off)::after{inset:6px 0 auto;height:18px;border:0;background:#fff;mask:var(--ck) center/min(24px,92%) 100% no-repeat}[data-mark=chalk] .bbl .st:not(.off) .c:not(.rot){transform:translateY(8px)}[data-mark=chalk] .bbl .st:not(.off) .rot{transform:translateY(8px) rotate(-90deg)}
-:root{--ck:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 18' preserveAspectRatio='none' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.500 9.500c2 1.500 4 3.500 5.800 6C11.500 9.500 16 5 21.800 2' stroke-width='4'/%3E%3C/svg%3E")}
-/* 3 잠금쇠 */
-.clip{position:absolute;left:0;top:50%;width:11px;height:44px;margin-top:-22px;border-radius:3px;z-index:2;pointer-events:none;transform:translate3d(var(--x),0,0);background:linear-gradient(90deg,#fff,#c3ccd0 35%,#7d898e);box-shadow:0 0 0 1px rgb(0 0 0/.5),0 3px 6px rgb(0 0 0/.4)}.clip::before{content:"";position:absolute;left:2px;bottom:100%;width:7px;height:20px;border-radius:4px 4px 0 0;background:linear-gradient(90deg,#fff,#aab5b9);box-shadow:0 0 0 1px rgb(0 0 0/.5)}
-[data-mark=clip] .bbl .st:not(.off)::before{inset:0 -1px}
+/* 한 세트의 띠: 쇠에 칠한 페인트. 색은 설정의 '띠 색'이 골라요. 모두 짙은 숫자가 4.5:1을 넘는 밝기. 윤기는 밝게만 얹어 숫자를 흐리지 않아요 */
+:root,[data-band=white]{--band:#e9eded}[data-band=red]{--band:#d65d50}[data-band=orange]{--band:#d98840}[data-band=yellow]{--band:#dcb950}[data-band=green]{--band:#78a46d}[data-band=blue]{--band:#6e9ac0}[data-band=purple]{--band:#a28bba}
+.bbl .st:not(.off){color:#0d1112}.bbl .st:not(.off)::after{inset:calc(50% - 17px) 0;border:0;background:linear-gradient(90deg,rgb(255 255 255/.24),transparent 38%) var(--band);box-shadow:0 0 0 1px rgb(0 0 0/.5),inset 0 1px rgb(255 255 255/.28),inset 0 -1px rgb(0 0 0/.22)}
+/* 주황·빨강 띠 옆의 다음 테두리: 띠와 안 섞이게 더 밝게 달구고, 낮에는 바닥에서도 보이게 짙은 선을 둘러요 */
+:is([data-band=red],[data-band=orange]) .st.next::before{outline-color:light-dark(#ffbf73,#ffd7a1);box-shadow:0 0 0 var(--rim,5px) light-dark(#8f2c08,transparent),inset 0 2px 0 rgb(255 255 255/.22),inset 0 -2px 0 rgb(0 0 0/.4)}.thin.next{--rim:3px}
 .thin::before{border-radius:4px}
 .bbl .st .c{display:flex;align-items:baseline;justify-content:center;white-space:nowrap;pointer-events:none}.bbl .st .nu{font-size:var(--fs)}.bbl .st .rot{transform:rotate(-90deg)}
 .bbl .st:focus-visible{outline:0}.bbl .st:focus-visible::before{outline:3px solid var(--ink);outline-offset:2px}
 .st.gh{pointer-events:auto}.gt{position:absolute;left:52px;top:14px;font-size:var(--t3);line-height:1.35;color:var(--soft);pointer-events:none}
 .wl{position:relative;height:40px;font:400 16px/18px var(--num);color:var(--soft)}.wl span{position:absolute;top:2px;transform:translateX(-50%);white-space:nowrap}.wl .r2{top:20px}
 .st.mv{transition:none;z-index:3}.st.inc{z-index:3;pointer-events:none}.st.arm::before{filter:brightness(1.35)}.st.off.arm{color:var(--oni)}
-.bbl .st.hold{z-index:4;transition:width .1s,height .1s,margin-top .1s}.busy{z-index:2}.busy .st:not(.hold),.busy .clip{filter:brightness(.62)}:root:not([data-theme=dark]) .busy .st:not(.hold){filter:contrast(.35) brightness(1.55)}@media(prefers-color-scheme:dark){:root:not([data-theme]) .busy .st:not(.hold){filter:brightness(.62)}}.busy .kg{visibility:hidden}.busy .st.off.hold{color:var(--oni)}
+.bbl .st.hold{z-index:4;transition:width .1s,height .1s,margin-top .1s}.busy{z-index:2}.busy .st:not(.hold){filter:brightness(.62)}:root:not([data-theme=dark]) .busy .st:not(.hold){filter:contrast(.35) brightness(1.55)}@media(prefers-color-scheme:dark){:root:not([data-theme]) .busy .st:not(.hold){filter:brightness(.62)}}.busy .kg{visibility:hidden}.busy .st.off.hold{color:var(--oni)}
 .sts.clk::before,.sts.clk::after{animation:clk .12s ease-out}@keyframes clk{35%{transform:translateX(-2px)}75%{transform:translateX(.6px)}}.shk{animation:shk .22s}@keyframes shk{25%{transform:translateX(5px)}65%{transform:translateX(-3px)}}
 /* 했어요: 원판이 꾹 눌렸다 나오고 표시가 찍혀요 */
 .bbl .did::before,.bbl .did .nu{animation:did .17s var(--sd,0s) cubic-bezier(.3,0,.3,1) both}@keyframes did{45%{scale:.9 .94;filter:brightness(1.5)}}
-[data-mark=band] .bbl .did::after{animation:band .11s var(--sd,0s) cubic-bezier(.2,.8,.4,1) both}@keyframes band{0%{transform:scaleY(.1)}70%{transform:scaleY(1.2)}}
-[data-mark=chalk] .bbl .did::after{animation:write .17s var(--sd,0s) linear both}@keyframes write{0%{clip-path:inset(0 90% 0 0)}100%{clip-path:inset(0)}}
+.bbl .did::after{animation:band .11s var(--sd,0s) cubic-bezier(.2,.8,.4,1) both}@keyframes band{0%{transform:scaleY(.1)}70%{transform:scaleY(1.2)}}
 #ro{position:fixed;left:0;top:0;z-index:60;padding:10px 18px 12px;min-width:172px;background:#14181a;color:#f3f5f5;border-radius:10px;text-align:center;white-space:nowrap;pointer-events:none;box-shadow:0 8px 24px rgb(0 0 0/.45),0 0 0 1px rgb(255 255 255/.14)}
 #ro p,#ro small{display:block;font-size:var(--t3);line-height:1.35;color:#b9c2c5}#ro b{display:block;font:400 72px/1.1 var(--num);font-variant-numeric:tabular-nums}#ro b.ko{font:400 48px/79px var(--disp)}#ro b i{font:800 20px/1 var(--txt);margin-left:4px}#ro b .as{margin:0 8px 0 0}
 #ro.sm{min-width:0;padding:6px 12px;display:flex;align-items:center;gap:10px}#ro.sm small{display:none}#ro.sm b{font-size:36px}#ro.sm b.ko{font:400 26px/40px var(--disp)}#ro.sm b i{font-size:15px}#ro[hidden]{display:none}
