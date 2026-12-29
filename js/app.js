@@ -150,16 +150,17 @@ const exName = id => D.byId(id)?.name || '이름을 모르는 운동';
 const setById = id => S.sets.find(s => s.id === id);
 const bump = x => Math.max(Date.now(), x.u + 1, (x.r || 0) + 1);
 
+const endTs = (ex, d) => S.sets.reduce((m, s) => s.ex === ex && s.date === d ? Math.max(m, s.ts + 1) : m, 0); // 새 세트는 언제나 그 운동의 맨 뒤에
 function addSets(list, slot, go) { // [{ex,date,kg,reps,sec}], slot: 눌러서 채운 루틴 칸, go: 예정한 세트를 끝낸 것
   if (!demo) pull();
   const now = Date.now(), ids = [];
   list.forEach((x, i) => {
     const t = at(x.date), c = new Date(); t.setHours(c.getHours(), c.getMinutes(), c.getSeconds());
-    const s = cleanSet({ id: rid('s_'), ts: (x.date === today() ? now : t.getTime()) + i, date: x.date, ex: x.ex, kg: x.kg || 0, reps: x.reps, sec: x.sec, u: now });
+    const s = cleanSet({ id: rid('s_'), ts: Math.max((x.date === today() ? now : t.getTime()) + i, endTs(x.ex, x.date)), date: x.date, ex: x.ex, kg: x.kg || 0, reps: x.reps, sec: x.sec, u: now });
     if (s) { S.sets.push(s); ids.push(s.id); }
   });
   if (ids.length) { S.batches = [...S.batches, ids].slice(-20); if (!demo) stamp('batches'); }
-  if (slot) [].concat(slot).forEach((x, i) => { if (ids[i]) x.id = ids[i]; }); else fillPlan(ids);
+  place(ids, slot);
   changed(); rest(ids, go); return ids;
 }
 function removeIds(ids, keep) { // keep: 재던 쉬는 시간은 그대로 둬요
@@ -410,16 +411,32 @@ const getPlan = () => { const p = demo ? planDemo : plan; return p && p.date ===
 function setPlan(p) { if (p && !p.items.length) p = null; if (demo) { planDemo = p; return; } plan = p; try { p ? localStorage.setItem(PLAN, JSON.stringify(p)) : localStorage.removeItem(PLAN); } catch { } }
 function setLate(a) { late = a; try { a.length ? localStorage.setItem(LATE, JSON.stringify(a)) : localStorage.removeItem(LATE); } catch { } }
 const done = x => !!(x.id && setById(x.id));
-const openSlots = p => p ? p.items.flatMap((it, a) => it.sets.map((x, b) => ({ x, a, b, ex: it.ex }))).filter(o => !done(o.x)) : [];
-const leftOver = p => ({ ...p, items: p.items.map(i => ({ ex: i.ex, sets: i.sets.filter(x => !(x.id && real.sets.some(s => s.id === x.id))), ...(p.date === today() && i.last && !i.sets.length && !real.sets.some(s => s.date === p.date && s.ex === i.ex) && { last: i.last, ...(i.ts && { ts: i.ts }) }) })).filter(i => i.sets.length || i.last) }); // 안 한 것만. 빈 운동은 오늘 것만
+/* 원판은 넣은 차례 그대로: 오늘 기록마다 plan에 자리가 있어요. 예정 없이 바로 적은 세트의 자리는 k = 'p_'+기록 id (mirror): 기록이 없어지면 함께 없어지고 예정이 되지 않아요 */
+const isMirror = x => !!x.id && x.k === 'p_' + x.id, mirror = s => ({ ...shape(s), id: s.id, k: 'p_' + s.id, own: true });
+function seat(p, exs, skip = []) { // 자리 없는 오늘 기록에 자리를. exs: 운동이 plan에 없어도 만들어요 (ts = 그 운동의 차례)
+  p.items.forEach(i => { i.sets = i.sets.filter(x => !isMirror(x) || setById(x.id)); }); const have = new Set(p.items.flatMap(i => i.sets.map(x => x.id)));
+  for (const s of S.sets.filter(s => s.date === p.date && !have.has(s.id) && !skip.includes(s.id)).sort((a, b) => a.ts - b.ts)) {
+    let it = p.items.find(i => i.ex === s.ex); if (!it) { if (!exs?.includes(s.ex)) continue; p.items.push(it = { ex: s.ex, sets: [], ts: s.ts }); }
+    it.sets.splice(it.sets.findLastIndex(x => setById(x.id)?.ts <= s.ts) + 1, 0, mirror(s)); delete it.last;
+  }
+}
+/* 지난 날과 다른 기기는 ts 차례로 보여요. 순서를 건너뛰어 끝냈으면 그 운동 안에서 ts만 자리 차례로 바꿔 끼워요 */
+function inOrder(p) {
+  for (const ex of new Set(p.items.map(i => i.ex))) {
+    const a = p.items.filter(i => i.ex === ex).flatMap(i => i.sets).map(x => setById(x.id)).filter(s => s?.date === p.date), t = a.map(s => s.ts); if (t.every((v, i) => !i || v >= t[i - 1])) continue;
+    t.sort((x, y) => x - y).forEach((v, i) => { if (a[i].ts !== v) Object.assign(a[i], { ts: v, u: Math.max(Date.now(), a[i].u + 1) }); });
+  }
+}
+const openSlots = p => p ? p.items.flatMap((it, a) => it.sets.map((x, b) => ({ x, a, b, ex: it.ex }))).filter(o => !done(o.x) && !isMirror(o.x)) : [];
+const leftOver = p => ({ ...p, items: p.items.map(i => ({ ex: i.ex, sets: i.sets.filter(x => !isMirror(x) && !(x.id && real.sets.some(s => s.id === x.id))), ...(p.date === today() && i.last && !i.sets.length && !real.sets.some(s => s.date === p.date && s.ex === i.ex) && { last: i.last, ...(i.ts && { ts: i.ts }) }) })).filter(i => i.sets.length || i.last) }); // 안 한 것만. 빈 운동은 오늘 것만
 /* 세트를 다 빼도 운동은 남아요. 기록을 지우기 바로 전에 불러요. drop: 그 세트가 채운 칸도 함께 빼기. 지난 날의 빈 운동은 보고 있는 동안만(ghosts) */
 const ghosts = new Map();
 function keepEx(ids, drop) {
   const t = today(), a = ids.map(setById).filter(Boolean), p = getPlan() || { date: t, name: '', items: [] };
   for (const s of a) {
     const more = S.sets.some(q => q.date === s.date && q.ex === s.ex && !ids.includes(q.id)); if (s.date !== t) { if (!more && s.date === day) ghosts.set(s.ex, { last: shape(s), ts: s.ts }); continue; }
-    let it = p.items.find(i => i.ex === s.ex); if (drop && it) it.sets = it.sets.filter(x => x.id !== s.id);
-    if (!more && !it?.sets.length) { if (!it) p.items.push(it = { ex: s.ex, sets: [], ts: s.ts }); it.last = shape(s); }
+    seat(p, [s.ex]); const all = p.items.filter(i => i.ex === s.ex); all.forEach(i => { i.sets = i.sets.filter(x => x.id !== s.id || !drop && !isMirror(x)); });
+    if (!more && all.every(i => !i.sets.length)) all[0].last = shape(s);
   }
   p.items = p.items.filter(i => i.sets.length || i.last); setPlan(p);
 }
@@ -431,7 +448,7 @@ function retire() { // 지난 날의 예정은 따로 두고, 이레가 지나�
 const slotByKey = k => { const o = openSlots(getPlan()).find(o => o.x.k === k); return o ? { ...o.x, ex: o.ex, date: today(), plan: true } : null; };
 function addPlan(list, stay) { // [{ex,kg,reps,sec}] → 오늘 할 운동에 넣기. stay: 손가락 밑의 화면을 밀지 않게 안내 줄은 그대로
   const p = getPlan() || { date: today(), name: '', items: [] }, ks = [];
-  for (const x of list) { let it = p.items.find(i => i.ex === x.ex); if (!it) p.items.push(it = { ex: x.ex, sets: [] }); const k = rid('p_'); it.sets.push({ kg: x.kg || 0, reps: x.reps, sec: x.sec, id: null, k, own: true }); delete it.last; ks.push(k); }
+  seat(p, list.map(x => x.ex)); for (const x of list) { let it = p.items.findLast(i => i.ex === x.ex); if (!it) p.items.push(it = { ex: x.ex, sets: [] }); const k = rid('p_'); it.sets.push({ kg: x.kg || 0, reps: x.reps, sec: x.sec, id: null, k, own: true }); delete it.last; ks.push(k); }
   setPlan(p); if (ks.length) { if (!demo) pull(); S.batches = [...S.batches, ks].slice(-20); if (!demo) { stamp('batches'); persist(); } } if (!stay) dayFresh = true; render(); return ks;
 }
 function dropSlots(ks, gone) { // gone: 비게 된 운동까지 (예정 치우기, 잘못 들은 것 바꾸기). 아니면 맨 봉으로 남아요
@@ -448,14 +465,20 @@ function enter(list, did) {
 function entered(r) {
   if (r.ids.length + r.ks.length && !demo && (storeBad === FULL || !canWrite)) toast(`${r.ids.length + r.ks.length}세트를 화면에만 적었어요. 휴대폰에는 저장하지 못했어요`);
 }
-function fillPlan(ids) { // 이미 했다고 적은 세트도 예정한 운동이면 그 칸을 채워요
-  const p = getPlan(); if (!p) return;
-  for (const id of ids) { const s = setById(id); if (s?.date !== p.date) continue; const o = openSlots(p).find(q => q.ex === s.ex); if (o) o.x.id = id; }
-  setPlan(p);
+/* 적은 세트마다 자리를 정해요. slot: 눌러서 채운 칸. 없으면 이미 했다고 적은 것: 예정한 운동이면 그 칸을, 빈 칸이 없으면(slot이 []일 때도) 그 운동의 맨 끝에 */
+function place(ids, slot) {
+  if (slot) [].concat(slot).forEach((x, i) => { if (ids[i]) x.id = ids[i]; }); const p = getPlan(); if (!p) return;
+  for (const s of ids.map(setById)) {
+    if (s?.date !== p.date || p.items.some(i => i.sets.some(x => x.id === s.id))) continue; seat(p, null, ids);
+    const o = !slot && openSlots(p).find(q => q.ex === s.ex), it = p.items.findLast(i => i.ex === s.ex); if (o) o.x.id = s.id; else if (it) { it.sets.push(mirror(s)); delete it.last; }
+  }
+  setPlan(p); inOrder(p);
 }
-function toPlan(id) { // 끝낸 원판을 다시 예정으로
-  const s = setById(id), p = getPlan(); if (!s || s.date !== today()) return; const x = p?.items.flatMap(i => i.sets).find(x => x.id === id);
-  if (x) { Object.assign(x, { kg: s.kg, reps: s.reps, sec: s.sec }); setPlan(p); } removeIds([id]); if (!x) addPlan([s]);
+/* 끝낸 원판을 다시 예정으로. 그 자리, 그 무게와 횟수 그대로. 그 세트가 시작한 쉬기는 조용히 멈춰요 */
+function toPlan(id) {
+  const s = setById(id), t = today(); if (!s || s.date !== t) return; const p = getPlan() || { date: t, name: '', items: [] }; seat(p, [s.ex]);
+  const x = p.items.flatMap(i => i.sets).find(x => x.id === id); if (!x) return; Object.assign(x, shape(s), { id: null }); setPlan(p);
+  if (bigOf(t) === s.ex && !folded(t)) { clearTimeout(hopT); keepBig(s.ex, t); } removeIds([id]); // 다 한 운동이었으면 다시 이 운동 차례
 }
 function doAll(ex) {
   rollover(); const p = getPlan(), o = openSlots(p).filter(o => o.ex === ex); if (!o.length) return;
@@ -547,15 +570,15 @@ const PERB = 8, layRow = (r, sets) => B.lay(sets, { W: box.clientWidth, ref: r.r
 let tall = [0, 0]; const roomOf = () => { if (tall[0] !== innerWidth) tall = [innerWidth, 0]; return (tall[1] = Math.max(tall[1], innerHeight)) - 176 - 136; }, bhOf = (n, sets) => { const free = roomOf() - (n - 1) * 57 - 200, b = Math.ceil(sets / PERB); return Math.round(b > 1 ? Math.max(120, Math.min(200, free / b)) : Math.max(156, Math.min(224, free))); };
 const headKg = (e, x) => x.sec != null && !x.kg ? unit(...short(x.sec)) : kgHtml(e, x.kg, x.sec != null); // 시간만 재는 운동은 시간이 가장 큰 글자
 function exHtml(ex, ss, todo, last, isBig, n, nx) { // ss: 한 세트, todo: 아직 안 한 칸, last: 세트를 다 뺀 운동의 무게와 횟수, n: 이 날의 운동 수, nx: 접어 두었을 때 다음 칸
-  const e = D.byId(ex), name = exName(ex), slot = {}; if (ss.length) for (const i of (day === today() && getPlan()?.items) || []) for (const x of i.sets) if (x.id) slot[x.id] = x.k;
-  const qs = [...ss.map(s => ({ s, x: s, key: slot[s.id] || s.id })), ...todo.map(o => ({ o, x: o.x, key: o.x.k }))], x0 = todo[0]?.x || ss[ss.length - 1] || last;
+  const e = D.byId(ex), name = exName(ex), rec = new Map(ss.map(s => [s.id, s])), open = new Map(todo.map(o => [o.x, o])), seats = day === today() && getPlan()?.items.filter(i => i.ex === ex).flatMap(i => i.sets) || []; // 넣은 차례
+  const at0 = seats.map(x => { const s = rec.get(x.id), o = open.get(x); if (s) { rec.delete(x.id); return { s, x: s, key: x.k }; } return o && { o, x, key: x.k }; }).filter(Boolean), qs = [...[...rec.values()].map(s => ({ s, x: s, key: 'p_' + s.id })), ...at0], x0 = todo[0]?.x || ss[ss.length - 1] || last;
   const r = { ex, e, qs, last: shape(qs[qs.length - 1]?.x || last), ref: refKg(ex, qs[0]?.x || last), bh: bhOf(n, qs.length) }; rows.set(ex, r); const w = headKg(e, x0), wt = `${kgName(e, x0)}${x0.kg ? 'kg' : ''}`;
   if (!isBig) { const all = qs.length, per = Math.ceil(all / Math.ceil(all / 15)) || 1, pips = []; for (let i = 0; i < all; i += per) pips.push(`<span>${qs.slice(i, i + per).map(q => `<i data-pip="${q.key}"${q.s ? ` data-id="${q.s.id}" class="on"` : q.key === nx ? ' class="nx"' : ''}></i>`).join('')}</span>`);
     return `<section class="ex min${todo.length ? ' todo' : ''}" data-ex="${esc(ex)}"><button data-big="${esc(ex)}" aria-expanded="false" aria-label="${esc(name)}, ${esc(x0.sec != null && !x0.kg ? secf(x0.sec) : wt)}, ${all ? `${all}세트 중 ${ss.length}세트 했어요` : '세트가 없어요'}. 누르면 크게 봐요"><b class="mn">${esc(name)}</b><span class="pips${all > 15 ? ' two' : ''}" style="--n:${per}">${pips.join('')}</span><span class="mk">${w}</span></button></section>`; }
   const at = layRow(r, qs.map(q => q.x)), nm = `<h2>${esc(name)}</h2>`, next = day === today() && todo[0];
   return `<section class="ex big${todo.length ? ' todo' : ''}" data-ex="${esc(ex)}" style="--bh:${r.bh}px"><header>${e ? `<button class="exn" data-exi="${esc(ex)}" aria-label="${esc(e.name)}, 쓰는 근육 보기">${nm}${I.cv}</button>` : `<div class="exn">${nm}</div>`}${todo.length ? `<button class="kg" data-plan="${todo[0].a}" aria-label="${esc(name)} ${esc(wt)}, 할 세트 바꾸기">${w}</button>` : `<span class="kg">${w}</span>`}</header>${at.map(b => `<div class="bbl"><div class="sts"><i class="post"></i>${b.plates.map(p => {
     const q = qs[p.i], c = `<span class="c${p.rot ? ' rot' : ''}">${plateIn(p)}</span>`;
-    return q.s ? `<button class="st${p.thin ? ' thin' : ''}" data-set="${q.s.id}" data-i="${p.i}" data-key="${q.key}" style="${plateVars(p)}" aria-label="${p.i + 1}세트, ${esc(setText(q.s))} 했어요. 누르면 빠지고, 꾹 누르면 고쳐요">${c}</button>`
+    return q.s ? `<button class="st${p.thin ? ' thin' : ''}" data-set="${q.s.id}" data-i="${p.i}" data-key="${q.key}" style="${plateVars(p)}" aria-label="${p.i + 1}세트, ${esc(setText(q.s))} 했어요. ${day === today() ? '누르면 안 한 것이 되고, 꾹 누르면 고쳐요' : '누르면 고치거나 지워요'}">${c}</button>`
       : `<button class="st off${next && q.o === next ? ' next' : ''}${p.thin ? ' thin' : ''}" data-slot="${q.o.a},${q.o.b}" data-i="${p.i}" data-key="${q.key}" style="${plateVars(p)}" aria-label="${p.i + 1}세트, ${esc(setText({ ...q.x, ex }))} 예정. 누르면 한 걸로 적어요">${c}</button>`;
   }).join('')}<i class="cup"></i></div><div class="wl">${labelHtml(b)}</div></div>`).join('')}<button class="fold" data-fold="${esc(ex)}" aria-expanded="true" aria-label="${esc(name)}, 한 줄로 접기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button></section>`;
 }
@@ -571,7 +594,7 @@ let dayFresh = true; // 날짜·화면을 새로 열 때만 안내 줄을 넣고
 function renderDay(moved, play = scene) { // moved: 다시 그린 뒤, 움직이기 전에 화면 자리를 맞추는 일. play: 늘 하던 움직임 대신
   if (bars.wait()) return; // 손짓하는 동안에는 미뤄요
   const fresh = dayFresh || !$('#day .ex'); scene = null; const open = new Set($$('#day .st.off[data-key],#day .pips i:not(.on)').map(x => x.dataset.key || 'i' + x.dataset.pip)); if (dayFresh) SN.clear(); dayFresh = false;
-  const t = today(), list = S.sets.filter(s => s.date === day).sort((a, b) => a.ts - b.ts), diff = Math.round((at(t) - at(day)) / 864e5), p = day === t ? getPlan() : null, todo = openSlots(p), el = $('#day');
+  const t = today(), list = S.sets.filter(s => s.date === day).sort((a, b) => a.ts - b.ts), diff = Math.round((at(t) - at(day)) / 864e5), p = day === t ? getPlan() : null, el = $('#day'); if (p) seat(p); const todo = openSlots(p);
   $('#d-main').textContent = diff === 0 ? '오늘' : diff === 1 ? '어제' : (day.slice(0, 4) === t.slice(0, 4) ? '' : day.slice(2, 4) + '년 ') + md(day);
   $('#d-main').classList.toggle('far', diff > 1); $('#d-full').textContent = diff > 1 ? `${WD[at(day).getDay()]}요일` : `${md(day)} ${WD[at(day).getDay()]}요일`;
   $('#d-cnt').innerHTML = list.length || todo.length ? `<b class="nu">${list.length}</b>${todo.length ? `<i class="nu" aria-hidden="true">/${list.length + todo.length}</i>` : ''}<small>세트</small>${todo.length ? `<span class="sr">했어요, 예정 ${todo.length}</span>` : ''}` : ''; // 한 것/오늘 모두
@@ -635,24 +658,18 @@ function wipe(d, ex) { // 운동 하나(세트와 자리 모두)나 하루. 운�
 function dropSet(id) { // 그 세트가 채운 칸까지. 재던 쉬는 시간은 그대로
   keepEx([id], true); removeIds([id], true);
 }
-/* 원판 누르기. 예정 → 했어요, 한 것 → 바로 빠져요. 숫자는 꾹 눌러 고쳐요.
-   방금 한 원판은 0.7초 동안 빠지지 않고, 방금 하나 뺀 자리로 밀려온 옆 원판도 0.7초 동안 눌리지 않아요 */
-const TWICE = 700, young = new Map(); let lastPlate = { t: -1e9, x: 0, y: 0, out: false };
+/* 원판 누르기. 예정 → 했어요, 한 것 → 다시 예정(그 자리 그대로). 숫자는 꾹 눌러 고쳐요. 지난 날의 원판은 창만 열어요.
+   아무것도 안 빠지니 빨리 두 번 누르면 그냥 처음으로 돌아와요 */
 function tapPlate(b, e) {
-  if (e.detail && (strayed >= 10 || early)) return; const q = b.dataset, now = performance.now(), near = e.detail && now - lastPlate.t < TWICE && Math.hypot(e.clientX - lastPlate.x, e.clientY - lastPlate.y) < 32;
-  if (q.set && now - (young.get(q.key) ?? -1e9) < TWICE || near && (q.set || lastPlate.out)) return;
-  if (e.detail) lastPlate = { t: now, x: e.clientX, y: e.clientY, out: !!q.set }; if (q.set) tapOut(b); else doSlot(...q.slot.split(',').map(Number));
+  if (e.detail && (strayed >= 10 || early)) return; const q = b.dataset; if (q.set) tapDone(b); else doSlot(...q.slot.split(',').map(Number));
 }
-/* 원판이 빠진 봉: 뺀 무게의 몫만큼 거치대에서 튀었다 앉아요 (옆으로 밀어 빼든 눌러 빼든) */
+function tapDone(b) {
+  rollover(); const { set: id, i } = b.dataset, s = setById(id); if (!s || s.date !== day) return; if (day !== today()) return askWipe(s.ex, id, { fix: true, title: `${+i + 1}세트` }); // 지난 날에는 예정이 없어요
+  handSet('x'); toPlan(id); CL.at('slide', s.kg, 0, .4); buzz(8); const el = rowEl(s.ex)?.querySelector(`.st.off[data-i="${i}"]`); if (el && !calm()) { el.classList.add('undid'); setTimeout(() => el.classList.remove('undid'), 150); }
+}
+/* 원판이 빠진 봉: 뺀 무게의 몫만큼 거치대에서 튀었다 앉아요 */
 const shareOf = (ex, i) => { const a = (rows.get(ex)?.qs || []).map(q => Math.abs(q.x.kg || 0) + 5); return a.length ? a[i] / a.reduce((x, y) => x + y, 0) : 1; };
-function lighter(ex, n, part) { SN.hop(() => { const a = $$('.big .sts', $('#day')); return rowEl(ex)?.classList.contains('big') ? a[n] || a.pop() : null; }, part); }
-function tapOut(el) {
-  const id = el.dataset.set, s = setById(id); if (!s) return; const ex = s.ex, gone = el.cloneNode(true), x = parseFloat(el.style.getPropertyValue('--x')), n = $$('.sts', el.closest('.ex')).indexOf(el.closest('.sts')), part = shareOf(ex, +el.dataset.i);
-  dropSet(id); handSet('x'); CL.slide(0, s.kg); lighter(ex, n, part);
-  const row = $$('#day .ex').find(y => y.dataset.ex === ex), box = row && ($$('.sts', row)[n] || $$('.sts', row).pop()); if (!box || calm()) return;
-  gone.className = 'st inc mv' + (el.classList.contains('thin') ? ' thin' : ''); ['data-i', 'data-key', 'data-set', 'aria-label'].forEach(a => gone.removeAttribute(a)); gone.tabIndex = -1; gone.setAttribute('aria-hidden', 'true'); box.append(gone);
-  const T = (y, a) => `translate3d(${x}px,${y}px,0) scale(${a})`; gone.animate([{ transform: T(0, 1), opacity: 1 }, { transform: T(-3, 1.05), opacity: 1, offset: .25 }, { transform: T(10, .72), opacity: 0 }], { duration: 170, easing: 'cubic-bezier(.4,0,.9,.6)', fill: 'forwards' }).onfinish = () => gone.remove();
-}
+function lighter(ex, part) { SN.hop(() => rowEl(ex)?.classList.contains('big') ? $$('.big .sts', $('#day')).pop() : null, part); }
 function askWipe(ex, id, o = {}) { // o: {k 예정한 칸, fix 숫자 고치기도, title}
   const d0 = day, c = countOf(d0, ex); if (!c.all && !(ex && rows.has(ex))) return;
   const one = id ? setById(id) : o.k && slotByKey(o.k);
@@ -715,17 +732,17 @@ const iron = (() => {
       if (tab !== 'log') return; const v = $('#logscroll').getBoundingClientRect(), a = ks.map(k => [k, find(k) || $$('.pips i').find(x => x.dataset.pip === k || x.dataset.id === k)]).filter(([k, el]) => { if (!el || was.has(k) || was.has(el.dataset.key || el.dataset.pip)) return false; const c = el.getBoundingClientRect(); return c.bottom > v.top && c.top < v.bottom; }), gap = Math.min(80, 700 / a.length), from = v.width + 6; let heard = -1e3;
       a.forEach(([k, el], i) => { const w = i * gap, mute = calm() ? i > 0 : w - heard < 45; if (!mute) heard = w; if (el.dataset.pip) { if (!mute) { CL.hit((thing(k) || {}).kg, w + 110); setTimeout(() => buzz(18), w + 110); } if (!calm()) el.animate([{ transform: 'translateX(14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 110, delay: w, fill: 'backwards', easing: 'cubic-bezier(.45,0,.9,.5)' }); return; } slam(() => find(k), from, (thing(k) || {}).kg, w, mute); });
     },
-    stamp(a) { if (!document.hidden) CL.done(); buzz(a.length > 1 ? [14, 30, 14] : 14); const t = performance.now(); young.forEach((v, k) => { if (t - v > 1e3) young.delete(k); }); a.forEach(x => young.set(x.dataset.key || x.dataset.pip, t)); if (!calm()) a.forEach((x, i) => { x.style.setProperty('--sd', Math.min(i * 45, 400) + 'ms'); x.classList.add('did'); setTimeout(() => x.classList.remove('did'), 260 + i * 45); }); }
+    stamp(a) { if (!document.hidden) CL.done(); buzz(a.length > 1 ? [14, 30, 14] : 14); if (!calm()) a.forEach((x, i) => { x.style.setProperty('--sd', Math.min(i * 45, 400) + 'ms'); x.classList.add('did'); setTimeout(() => x.classList.remove('did'), 260 + i * 45); }); }
   };
 })();
 /* 바벨 손짓. 꾹 누르기(holdable)와 한곳에 있어요: 원판 위는 여기, 운동 이름·봉·날짜는 holdable.
    왼쪽으로 밀기 = 한 세트 꽂기, 오른쪽 = 마지막 원판 빼기(한 것도), 두 손가락 = 그 원판의 무게, 예정 원판을 꾹 누른 채 위아래 = 횟수, 그대로 떼면 지우기·고치기 창.
    한 원판은 끌어도 횟수가 안 바뀌어요: 꾹 눌렀다 떼면 창, 움직이면 화면 넘기기. 헷갈리면 언제나 화면 넘기기가 이겨요.
    손을 떼기 전에는 아무것도 저장하지 않아요. 그래서 끊기면(취소) 원래대로. 그동안 다른 그리기는 미뤄요 */
-const HAND = [['s', '왼쪽으로 밀면 한 세트가 들어가요'], ['r', '예정 원판을 꾹 누른 채 위아래로 끌면 횟수예요'], ['w', '원판에 두 손가락을 대고 벌리면 무게가 늘어요'], ['x', '끝낸 원판을 누르면 빠져요. 숫자는 꾹 눌러 고쳐요']]; let handMem = '';
+const HAND = [['s', '왼쪽으로 밀면 한 세트가 들어가요'], ['r', '예정 원판을 꾹 누른 채 위아래로 끌면 횟수예요'], ['w', '원판에 두 손가락을 대고 벌리면 무게가 늘어요'], ['x', '끝낸 원판을 다시 누르면 안 한 것이 돼요']]; let handMem = '';
 const handDid = () => { try { return localStorage.getItem('gym.hand') || handMem; } catch { return handMem; } };
 const handSet = k => { const h = handDid(); if (!h.includes(k)) { handMem = h + k; try { localStorage.setItem('gym.hand', handMem); } catch { } } };
-const handTip = () => HAND.find(([k]) => !handDid().includes(k) && (k !== 'x' || S.sets.some(s => s.date === day)))?.[1] || (tipDone() ? '' : '이름을 누르면 쓰는 근육을 봐요');
+const handTip = () => HAND.find(([k]) => !handDid().includes(k) && (k !== 'x' || day === today() && S.sets.some(s => s.date === day)))?.[1] || (tipDone() ? '' : '이름을 누르면 쓰는 근육을 봐요');
 const bars = (() => {
   const EDGE = 40, SLOP = 10, ARM = 72, FLICK = 36, FAST = .3, LIFT = 450, STILL = 6, GRACE = 220, REP = 14, REPS = 10, PAIR = 250, NEAR = 48, NOTCH = 13, MAX = 30;
   const root = $('#day'), ro = document.createElement('div'); ro.id = 'ro'; ro.hidden = true; ro.setAttribute('aria-hidden', 'true'); ro.innerHTML = '<p></p><b></b><small></small>'; document.body.append(ro);
@@ -826,7 +843,7 @@ const bars = (() => {
   }
   function takeOne(h) {
     const { ex, r } = h, q = r.qs[r.qs.length - 1], gone = h.pl.cloneNode(true), x = parseFloat(h.pl.style.getPropertyValue('--x')), part = shareOf(ex, r.qs.length - 1); if (q.o) dropSlots([q.o.x.k]); else dropSet(q.s.id);
-    CL.slide(0, q.x.kg); lighter(ex, 99, part);
+    CL.slide(0, q.x.kg); lighter(ex, part);
     const el = rowOf(ex); if (!el || calm()) return; gone.classList.add('inc', 'mv'); gone.classList.remove('arm', 'next', 'hold'); gone.removeAttribute('data-i'); gone.removeAttribute('data-key'); gone.removeAttribute('data-set'); gone.setAttribute('aria-hidden', 'true'); sts(el).append(gone); gone.animate([{ transform: `translate3d(${x}px,0,0)` }, { transform: `translate3d(${$('#logscroll').clientWidth + 10}px,0,0)` }], { duration: 150, easing: 'cubic-bezier(.4,0,.9,.6)', fill: 'forwards' }).onfinish = () => gone.remove();
   }
   function change(h) { // 원판 하나의 무게나 횟수
@@ -877,16 +894,16 @@ const bars = (() => {
 })();
 /* 바벨 쓰는 법: 움직이는 작은 보기 하나. 줄을 누르면 그 손짓을 다시 보여 줘요. 움직임을 줄인 휴대폰에서는 멈춘 그림 */
 function barGuide() {
-  const L = [['왼쪽으로 밀기', '한 세트 넣기. 앞 원판과 같은 무게로'], ['한 번 누르기', '끝낸 세트로 바꾸기. 띠가 붙어요'], ['끝낸 원판 누르기', '그 세트가 바로 빠져요'], ['꾹 누른 채 위아래로', '예정 원판의 횟수. 그대로 떼면 지우기'], ['두 손가락으로 벌리기', '같이 대고 벌리면 무겁게, 오므리면 가볍게'], ['오른쪽으로 밀기', '마지막 원판 빼기. 한 것도 바로 빠져요']], calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const L = [['왼쪽으로 밀기', '한 세트 넣기. 앞 원판과 같은 무게로'], ['한 번 누르기', '끝낸 세트로 바꾸기. 띠가 붙어요'], ['끝낸 원판 누르기', '안 한 세트로 되돌리기. 자리는 그대로'], ['꾹 누른 채 위아래로', '예정 원판의 횟수. 그대로 떼면 지우기'], ['두 손가락으로 벌리기', '같이 대고 벌리면 무겁게, 오므리면 가볍게'], ['오른쪽으로 밀기', '마지막 원판 빼기. 한 것도 바로 빠져요']], calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   const d = sheet('바벨 쓰는 법', `<div id="bg" aria-hidden="true"><div class="bbl"><div class="sts"></div></div><p id="bg-n"></p></div><div class="rows">${L.map(([a, b], i) => `<button class="go" data-g="${i}" aria-pressed="${!i}"><span>${a}<em>${b}</em></span></button>`).join('')}</div><p class="note" style="padding-top:16px;border-top:1px solid var(--line)">끝낸 원판의 숫자는 꾹 눌렀다 떼면 고칠 수 있어요. 밀지 않고 넣으려면 운동 이름을 눌러 ‘이 운동 기록하기’. 소리와 진동은 설정에서 꺼요.</p>`, '', { cls: 'tall' });
   const box = d.querySelector('.sts'), say = d.querySelector('#bg-n'); let k = 0, k0 = 0, t0 = performance.now(); const KEY = [0, 1, 5, 2, 3, 4]; // 줄 → 그림
   const draw = t => { k = KEY[k0]; // t 0~1: 그 손짓의 처음부터 끝까지. 순서대로 이어지는 한 이야기예요
-    const W = box.clientWidth, e = clamp01((t - .15) / .5), z = e * e * (3 - 2 * e), drop = clamp01((t - .15) / .34) * .55 + Math.pow(clamp01((t - .49) / .05), 2) * .45, n = 3, w = k === 3 ? 60 + 2.5 * Math.round(z * 4) : 60, r = k === 2 ? 10 + Math.round(z * 3) : 10, solid = k === 4 || k === 5 || k === 1 && t > .45, nd = solid ? 3 : 2, sets = [10, 10, 10].map((v, i) => ({ kg: i === 2 ? w : 60, reps: i === 2 ? r : v, sec: null })), bar = B.lay(sets, { W: W + 24, ref: 60 })[0], at = bar.plates, l = at[n - 1], out = [];
+    const W = box.clientWidth, e = clamp01((t - .15) / .5), z = e * e * (3 - 2 * e), drop = clamp01((t - .15) / .34) * .55 + Math.pow(clamp01((t - .49) / .05), 2) * .45, n = 3, w = k === 3 ? 60 + 2.5 * Math.round(z * 4) : 60, r = k === 2 ? 10 + Math.round(z * 3) : 10, solid = k === 4 || k === 5 && t < .45 || k === 1 && t > .45, nd = solid ? 3 : 2, sets = [10, 10, 10].map((v, i) => ({ kg: i === 2 ? w : 60, reps: i === 2 ? r : v, sec: null })), bar = B.lay(sets, { W: W + 24, ref: 60 })[0], at = bar.plates, l = at[n - 1], out = [];
     const x = k === 0 ? W + 10 + (l.x - W - 10) * drop : k === 4 ? l.x + (W + 10 - l.x) * z : l.x, s = k === 2 && t > .1 && t < .85 ? 1.15 : k === 3 && t < .85 ? 1.1 + z * .2 : 1, bump = k === 0 && t > .54 && t < .58 ? -3 : 0;
-    const gone = k === 5 && t > .5; at.forEach((q, i) => gone && i === 2 && t > .56 || out.push(`<div class="st mv${i < nd ? '' : ' off'}${i === 2 && s > 1 ? ' hold' : ''}" style="${plateVars({ ...q, x: (i === 2 ? x : q.x) + bump })};--s:${i === 2 ? gone ? 1 - (t - .5) * 5 : s : 1}"><span class="c">${plateIn(q)}</span></div>`));
+    at.forEach((q, i) => out.push(`<div class="st mv${i < nd ? '' : ' off'}${i === 2 && s > 1 ? ' hold' : ''}" style="${plateVars({ ...q, x: (i === 2 ? x : q.x) + bump })};--s:${i === 2 ? s : 1}"><span class="c">${plateIn(q)}</span></div>`));
     const cx = x + l.w / 2, dot = (a, b, on = 1) => `<i class="dot" style="left:${a}px;top:${b}px;opacity:${on}"></i>`, on = t < .8 ? 1 : 0;
     if (k === 0 || k === 4) out.push(dot(cx, 60, on)); if (k === 1 || k === 5) out.push(dot(cx, 60, t > .3 && t < .6 ? 1 : .35)); if (k === 2) out.push(dot(cx, 66 - z * 48, on)); if (k === 3) out.push(dot(cx - 18 - z * 22, 74 + z * 14, on), dot(cx + 18 + z * 22, 24 - z * 14, on));
-    box.innerHTML = out.join(''); say.textContent = k === 2 ? `${r}회` : k === 3 ? `${kgf(w)}kg` : k === 1 ? (solid ? '했어요' : '예정') : k === 5 ? (gone ? '빠졌어요' : '했어요') : L[k0][0];
+    box.innerHTML = out.join(''); say.textContent = k === 2 ? `${r}회` : k === 3 ? `${kgf(w)}kg` : k === 1 || k === 5 ? (solid ? '했어요' : '예정') : L[k0][0];
   }, clamp01 = v => Math.max(0, Math.min(1, v));
   const pick = i => { k0 = i; t0 = performance.now(); $$('[data-g]', d).forEach(b => b.setAttribute('aria-pressed', +b.dataset.g === i)); if (calm) draw(.6); };
   d.querySelector('.rows').onclick = e => { const b = e.target.closest('[data-g]'); if (b) pick(+b.dataset.g); }; pick(0); if (calm) return;
@@ -916,17 +933,19 @@ function fromDay(dt) { // 그날 운동을 그대로 루틴으로
 function loadRoutine(r, yes) {
   rollover(); const cur = openSlots(getPlan()).filter(o => !o.x.own); // 안 끝난 다른 루틴이 있으면 먼저 물어요
   if (cur.length && !yes) return confirmSheet(`${rname(r)} 루틴으로 바꿀까요?`, `지금 루틴에서 안 한 ${cur.length}세트는 빠져요.`, '바꾸기', () => loadRoutine(r, true));
-  const t = today(), old = structuredClone(getPlan()), was = iron.keys();
+  const t = today(), was = iron.keys();
   const items = r.items.filter(i => D.byId(i.ex)).map(i => {
     const l = cfg().lastw ? S.sets.filter(s => s.ex === i.ex && s.date < t).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.ts - b.ts) : [], ld = l.length ? l.filter(s => s.date === l[l.length - 1].date) : [];
     return { ex: i.ex, sets: i.sets.map((x, n) => ({ kg: ld.length && x.sec == null ? (ld[n] || ld[ld.length - 1]).kg : x.kg, reps: x.reps, sec: x.sec, id: null, k: rid('p_') })) };
   });
   if (!items.length) { toast('이 루틴에는 운동이 없어요. 먼저 운동을 넣어 주세요'); return; }
-  setPlan({ date: t, name: rname(r), items, t: Date.now() }); fillPlan(S.sets.filter(s => s.date === t).sort((a, b) => a.ts - b.ts).map(s => s.id)); // 오늘 이미 한 세트는 루틴 칸을 채워 둬요
-  // 오늘 이미 넣었거나 한 운동이 먼저예요. 하던 운동에서 '다음'이 다른 데로 가지 않게. 직접 넣어 둔 칸은 그대로 남아요
-  const np = getPlan(), own = openSlots(old && { ...old }).filter(o => o.x.own), bare = ex => old?.items.find(i => i.ex === ex && !i.sets.length)?.last, first = [...new Set([...(old?.items || []).map(i => i.ex), ...byEx(S.sets.filter(s => s.date === t)).keys()])].filter(ex => own.some(o => o.ex === ex) || S.sets.some(s => s.date === t && s.ex === ex) || bare(ex) && !np.items.some(i => i.ex === ex));
-  for (const ex of first.reverse()) { const n = np.items.findIndex(i => i.ex === ex), it = n < 0 ? { ex, sets: [], ...(bare(ex) && { last: bare(ex) }) } : np.items.splice(n, 1)[0]; it.sets.push(...own.filter(o => o.ex === ex).map(o => ({ ...o.x }))); if (it.sets.length) delete it.last; if (it.sets.length || it.last) np.items.unshift(it); }
-  setPlan(np);
+  /* 오늘 이미 넣었거나 한 운동이 먼저예요: 운동도 원판도 보이던 차례 그대로. 한 세트는 루틴 칸을 하나씩 대신하고, 직접 넣어 둔 칸은 남고, 루틴의 나머지는 그 뒤에 */
+  const old = structuredClone(getPlan()) || { date: t, items: [] }; seat(old, S.sets.filter(s => s.date === t).map(s => s.ex)); const early0 = i => i.ts && i.ts < (old.t || 0), late0 = old.items.filter(i => i.ts).sort((a, b) => a.ts - b.ts), first = [];
+  for (const ex of new Set([...late0.filter(early0), ...old.items.filter(i => !i.ts), ...late0.filter(i => !early0(i))].map(i => i.ex))) {
+    const mine = old.items.filter(i => i.ex === ex), its = items.filter(i => i.ex === ex), sets = mine.flatMap(i => i.sets).filter(x => done(x) || x.own).map(x => { const y = done(x) && its.find(i => i.sets.length)?.sets.shift(); return y ? { ...y, id: x.id } : done(x) ? mirror(setById(x.id)) : x; }), last = !sets.length && !its.length && mine.find(i => i.last)?.last;
+    if (!sets.length && !last) continue; if (its[0]) { sets.push(...its[0].sets); items.splice(items.indexOf(its[0]), 1); } first.push({ ex, sets, ...(last && { last }) });
+  }
+  setPlan({ date: t, name: rname(r), items: [...first, ...items.filter(i => i.sets.length)], t: Date.now() });
   $$('dialog[open]').forEach(x => x.close()); clearTimeout(hopT); folded(t) ? setBig('', t, true) : setBig(null, t); if (tab !== 'log') show('log'); go(t); iron.land(openSlots(getPlan()).map(o => o.x.k), was); if (!openSlots(getPlan()).length) toast('오늘 이미 다 한 루틴이에요');
 }
 /* '가슴 루틴 불러와': 이름이 하나로 정해지면 바로, 아니면 고르게 해요 */
@@ -1037,7 +1056,8 @@ function editSet(id) {
     const v = readSteps(d, assisted(e, s.kg)), dt = d.querySelector('#st-date').value; if (!v) return;
     if (!okDate(dt) || dt > today()) { toast('오늘까지의 날짜로 골라 주세요'); return; }
     const cur = setById(id); d.close(); if (!cur) return; const was = cur.date;
-    Object.assign(cur, v, { date: dt, u: Math.max(Date.now(), cur.u + 1) }); if (dt !== was) cur.ts = at(dt).getTime() + cur.ts % 1000;
+    const ts = dt === was ? cur.ts : Math.max(dt === today() ? Date.now() : at(dt).getTime() + cur.ts % 1000, endTs(cur.ex, dt)); Object.assign(cur, v, { date: dt, ts, u: Math.max(Date.now(), cur.u + 1) });
+    if (dt !== was) { const p = getPlan(); if (p) { p.items.forEach(i => { i.sets = i.sets.filter(x => x.id !== id); }); p.items = p.items.filter(i => i.sets.length || i.last); setPlan(p); } place([id], []); } // 옮긴 날에서도 그 운동의 맨 뒤에
     changed();
   };
 }
@@ -1778,7 +1798,7 @@ function importText(t) {
   // 직접 불러온 것이니, 온라인을 포함해 전에 남은 '지운 표시'보다 우선해요(r). 고친 내용은 더 나중 것이 그대로 이겨요
   const live = f => f.map(x => ({ ...x, r: Math.max(Date.now(), (real.deleted[x.id]?.u || 0) + 1) }));
   // 예정은 예정으로 되돌려요. 그날 것이 이미 있으면 내 것을 그대로 둬요
-  for (const p of (Array.isArray(o.planned) ? o.planned : []).map(cleanPlan).filter(Boolean)) if (p.items.length && p.date >= shift(today(), -KEEPD)) { if (p.date === today()) { if (!plan || plan.items.every(i => !i.sets.length)) setPlan({ ...p, items: [...p.items, ...(plan?.items || []).filter(i => !p.items.some(q => q.ex === i.ex))] }); } else if (p.date < today() && !late.some(q => q.date === p.date)) setLate([...late, p].sort((a, b) => a.date < b.date ? -1 : 1)); }
+  for (const p of (Array.isArray(o.planned) ? o.planned : []).map(cleanPlan).filter(Boolean)) if (p.items.length && p.date >= shift(today(), -KEEPD)) { if (p.date === today()) { if (!plan || plan.items.every(i => i.sets.every(isMirror))) setPlan({ ...p, items: [...p.items, ...(plan?.items || []).filter(i => !p.items.some(q => q.ex === i.ex))] }); } else if (p.date < today() && !late.some(q => q.date === p.date)) setLate([...late, p].sort((a, b) => a.date < b.date ? -1 : 1)); }
   pull(); merge(real, { sets: live(sets), custom: live(custom), routines: live(routines), deleted: {} }); if (!cfg().body && num(o.settings?.body, 20, 400)) setCfg('body', o.settings.body);
   if (!real.st.rest && o.settings?.rest) { setCfg('rest', cleanRest(o.settings.rest)); restCfg(); } if (!real.st.lastw && typeof o.settings?.lastw === 'boolean') setCfg('lastw', o.settings.lastw);
   if (!real.st.band && o.settings?.band) { setCfg('band', window.GYM_BAND.ok(o.settings.band)); paintBand(); }
@@ -1890,7 +1910,7 @@ addEventListener('click', e => {
   if (e.detail && performance.now() - downAt > HOLD && e.target.closest?.('[data-act=plan-off]')) return stop(); // 얹어 둔 손가락이 여러 세트를 한꺼번에 바꾸지 않게
   const ask = e.target.closest?.(ASK); if (ask && (!e.isTrusted || e.detail && !realTap(ask))) return stop();
   if (!e.detail) return; // 키보드
-  const b = e.target.closest?.('button,summary,input,textarea,a'), k = b ? b.id + JSON.stringify(b.dataset) : '', now = performance.now(), twice = now - lastTap.t < 400 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 24;
+  const b = e.target.closest?.('button,summary,input,textarea,a'), k = b ? b.dataset.key || b.id + JSON.stringify(b.dataset) : '', /* 원판은 했든 안 했든 같은 것 */ now = performance.now(), twice = now - lastTap.t < 400 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 24;
   if (twice && k !== lastTap.k) return stop();
   lastTap = { t: now, x: e.clientX, y: e.clientY, k };
 }, true);
