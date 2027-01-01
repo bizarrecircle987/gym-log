@@ -122,7 +122,7 @@
     return out;
   }
   function unglue(s, fixed) {
-    return s.replace(/(?<![\d.\/])(\d{2,8})(?![\d.\/])(?:\s?(kg|킬로|키로|회|번|개|세트))?/g, function (m, d, u, at) {
+    return s.replace(/(?<![\d.\/])(\d{2,8})(?![\d.\/]|\s?년)(?:\s?(kg|킬로|키로|회|번|개|세트))?/g, function (m, d, u, at) {
       var v = +d, L = s.slice(0, at), k = rx(NUM + '\\s?' + KG + '(?:에|로|으로)?\\s?$', '').test(L), r = rx(NUM + '\\s?(?:회|번|개)(?:씩)?\\s?$', '').test(L), bare = !k && !r && /(?:^|[^\d.])\d+(?:에|로|으로)?\s$/.test(L);
       var c = [], W = { 회: 'r', 번: 'r', 개: 'r', 세트: 's' }[u], next = /^\s?(?:\d|회|번|개|세트|kg|킬로)/.test(s.slice(at + m.length));
       if (u && !W) return m;                                     // 60kg는 그대로
@@ -263,7 +263,7 @@
     if (o.partial) { var tl = tail(raw); if (tl) { hold = { text: tl.text, value: P.number(tl.num) }; raw = tl.rest; } }
     var notDone = NOTDONE.test(raw), soft = SOFT.test(raw), body = P.labels(raw.replace(/\?/g, ' '));
     [LATER, AWAY].forEach(function (r) { body = body.replace(r, function (m) { away.push(m.trim()); return ' '; }); });
-    var ctx = { lastEx: o.lastEx, today: o.today, routines: o.routines }, f = repair(P.perSet(body), !!o.gym), r = P.parse(f.text, ctx);
+    var ctx = { lastEx: o.lastEx, today: o.today, routines: o.routines, ahead: !past(raw) }, f = repair(P.perSet(body), !!o.gym), r = P.parse(f.text, ctx);
     if (!f.again && r.items.some(function (i) { return i.ex; }) && /\d{3}|\d\d\s?세트/.test(f.text)) { var fx = []; var t2 = unglue(f.text, fx); if (fx.length) { f.text = t2; f.fixed = f.fixed.concat(fx); r = P.parse(t2, ctx); } }
     // '벤치 60킬로 열분' → 열 번
     if (r.items.some(function (i) { var e = D.byId(i.ex); return e && e.type !== 'time' && i.sets.some(function (s) { return s.sec !== null && s.sec % 60 === 0 && s.sec <= 1800; }); })) {
@@ -275,6 +275,11 @@
     var chat = out.unused.split(/\s+/).filter(function (w) { return w && !FILLW.test(w); }), used = {};
     out.chat = chat;
     if (notDone) { if (!r.command) out.unused = raw; return out; }
+    // 이어서 말한 운동('바벨컬이랑 삼두 푸시다운 슈퍼세트')은 무게가 없어도 함께 둬요
+    function joined(at) {
+      var a = r.items[at], b = r.items[at + 1], p = a && b && a.ex && b.ex && a.named && b.named ? f.text.indexOf(a.rawName.trim()) : -1; if (p < 0) return false;
+      p += a.rawName.trim().length; var q = f.text.indexOf(b.rawName.trim(), p); return q >= 0 && /^\s*(?:(?:운동)?(?:이랑|하고|랑|와|과)|그리고|[+,&]|\s)*\s*$/.test(f.text.slice(p, q));
+    }
     r.items.forEach(function (i, at) {
       var e = i.ex ? D.byId(i.ex) : null, id = i.ex, doubt = i.doubt, viaAlias = false;
       if (o.aliases && i.named && (!id || i.unsure || LATE.indexOf(' ' + id + ' ') >= 0)) { var a = o.aliases[key(i.rawName)]; if (a && D.byId(a) && !D.byId(a).hidden) { id = a; e = D.byId(a); viaAlias = true; doubt = false; } }
@@ -289,7 +294,7 @@
         if (i.named && !/(?:kg|킬로|키로|회|세트|번|개)/.test(f.text)) return;
       } else if (!any) { // 이름만 말함
         if (soft) return;
-        if (chat.length || at < r.items.length - 1 && !o.partial) { if (at === r.items.length - 1 || chat.length) return; }
+        if (chat.length || at < r.items.length - 1 && !o.partial) { if (chat.length && !joined(at) && !(out.tidy.length && joined(at - 1))) return; }
         if (o.partial && i.unsure && i.doubt) return;
       } else if (!full && !hasKg && chat.length) return;                 // '스커트 하나 샀어'
       else if (i.named && wordMap[key(i.rawName)] && !P.known(i.rawName)) return; // '스커트 66': 평소에 쓰는 말인데 근거가 없어요
@@ -320,8 +325,15 @@
       if (!it.sure && i.named) it.close = P.near(i.rawName, 4).filter(function (c) { return c.d < .56; }).map(function (c) { return { exId: c.id, name: D.byId(c.id).name }; }).filter(function (c) { return !D.byId(c.exId).hidden && c.exId !== id; }).slice(0, id ? 2 : 3);
       out.tidy.push(finish(it));
     });
+    // 이름을 말했는데 싣지 못한 운동은 말없이 빠지지 않게 '적지 않은 말'에 보여 줘요
+    if (!o.partial && out.tidy.length) r.items.forEach(function (i) { var n = (i.rawName || '').trim(); if (i.named && n && !out.tidy.some(function (x) { return x.heard === i.rawName || i.ex && x.exId === i.ex; }) && out.unused.indexOf(n) < 0) out.unused = (n + ' ' + out.unused).trim(); });
     if (hold && out.tidy.length) { var last = out.tidy[out.tidy.length - 1]; hold.slot = P.labelEnd(raw) || nextSlot(last); }
     return out;
+  }
+  // 지난 일로 말했는지: 했어, 밀었어, 당겼음(받침 ㅆ), '1월 3일에 한 벤치', 지난, 작년 … ('있어', '하겠어'는 아니에요)
+  function past(s) {
+    if (DID.test(s) || /지난|저번|작년|했던|[일에날]\s?한\s(?!세트|번|개|팔|손|쪽|시)/.test(s)) return true;
+    return (s.match(/[가-힣](?=어|다|음|습|고|네|지|는|던|거|으)/g) || []).some(function (c) { return (c.charCodeAt(0) - 0xAC00) % 28 === 20 && !/[있겠]/.test(c); });
   }
   function subseq(a, b) { var i = 0; for (var j = 0; j < b.length && i < a.length; j++) if (a[i] === b[j]) i++; return i === a.length; }
   function misheard(h, n) { // 줄임말('숄프')이나 다른 이름('밀프')이 아니라 소리가 틀린 것만

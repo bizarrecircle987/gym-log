@@ -287,16 +287,18 @@
       if (m[1] === '이번') return off > 0 ? null : off;
       return off - (/지지난|저저번/.test(m[1]) ? 14 : 7);
     }],
-    [new RegExp('^(?:(\\d{4})\\s*년\\s*|(작년|올해)\\s*)?' + N + '\\s*월\\s*' + N + '\\s*일' + DTAIL), function (m, t) { return md(m[1] || m[2], kn(m[3]), kn(m[4]), t); }],
-    [/^(?:(\d{4})\s*[\/.]\s*)?(\d{1,2})\/(\d{1,2})(?![\d\/])(?:에|일)?(?=\s|$)/, function (m, t) { return md(m[1], +m[2], +m[3], t); }],
+    [new RegExp('^(?:(\\d{4}|2\\d)\\s*년\\s*|(작년|올해)\\s*)?' + N + '\\s*월\\s*' + N + '\\s*일' + DTAIL), function (m, t, ah) { return md(m[1] || m[2], kn(m[3]), kn(m[4]), t, ah); }],
+    [/^(?:(\d{4})\s*[\/.]\s*)?(\d{1,2})\/(\d{1,2})(?![\d\/])(?:에|일)?(?=\s|$)/, function (m, t, ah) { return md(m[1], +m[2], +m[3], t, ah); }],
     [/^(\d{4}) (\d{1,2}) (\d{1,2})(?=\s|$)/, function (m, t) { return +m[1] >= 2000 && +m[1] < 2100 ? md(m[1], +m[2], +m[3], t) : null; }],
     [new RegExp('^' + N + '\\s*일(?:에는|에|날)(?![가-힣])'), function (m, t) { return dayOnly(kn(m[1]), t); }],
     [/^(\d{1,2})\s*일(?![가-힣])/, function (m, t) { return dayOnly(+m[1], t); }]
   ];
-  function md(y, m, d, t) {
+  var SOON = 60; // 해를 말하지 않은 날짜가 이만큼 안에 오면 지난해가 아니라 앞날이에요 (ahead: 했다는 말이 없을 때만)
+  function md(y, m, d, t, ahead) {
     var ty = parts(t)[0], i;
-    if (y === '작년') y = ty - 1; else if (y === '올해') y = ty;
+    if (y === '작년') y = ty - 1; else if (y === '올해') y = ty; else if (y && y.length === 2) y = '20' + y; // '26년 1월 3일'
     if (y) return valid(+y, m, d) ? ymd(+y, m, d) : false;
+    if (ahead) for (i = 0; i < 2; i++) if (valid(ty + i, m, d) && ymd(ty + i, m, d) > t && ymd(ty + i, m, d) <= shift(t, SOON)) return ymd(ty + i, m, d);
     for (i = 0; i < 9; i++) if (valid(ty - i, m, d) && ymd(ty - i, m, d) <= t) return ymd(ty - i, m, d);
     return false;
   }
@@ -308,12 +310,12 @@
     }
     return false;
   }
-  function dateAt(s, i, today) {
+  function dateAt(s, i, today, ahead) {
     var t = s.slice(i);
     for (var k = 0; k < DATE.length; k++) {
       var m = DATE[k][0].exec(t);
       if (!m) continue;
-      var r = DATE[k][1](m, today);
+      var r = DATE[k][1](m, today, ahead);
       if (r === null) continue;
       return { end: i + m[0].length, date: typeof r === 'number' ? shift(today, r) : r, text: m[0].trim() };
     }
@@ -401,6 +403,8 @@
     if (a) for (var k = 0; k < a.length; k++) if (boundary(s, a[k].end, idx) >= 0) return e;
     m = /^(?:에다가?|에|로|으로|은|는)(?=[가-힣])/.exec(s.slice(e)); // '벤치에육십키로'
     if (m && (n = numAt(s, e + m[0].length)) && unitAt(s, n.end)) return e + m[0].length;
+    m = /^(?:이랑|하고|랑|와|과)(?=[가-힣])/.exec(s.slice(e)); // '벤치프레스하고랫풀다운'
+    if (m && (a = aliasAt(s, e + m[0].length, idx))) for (k = 0; k < a.length; k++) if (boundary(s, a[k].end, idx) >= 0) return e + m[0].length;
     return -1;
   }
 
@@ -451,7 +455,7 @@
 
   // '마지막은', '마지막 세트만', '마지막 두 세트는', '첫 세트는'. 세트 수를 이미 말했으면 그 안의 그 세트예요
   var ORD = /^(?:첫\s*번째|첫|처음|마지막|막)\s*(?:(한|두|세|네|[1-9])\s*(?=세트|셋트))?(세트|셋트|셋)?(에는|에|엔|는|은|만)?(?=\s|\d|$)\s*/;
-  function tokenize(s, raw, today, idx) {
+  function tokenize(s, raw, today, idx, ahead) {
     var T = [], i = 0, L = s.length;
     function prev() { return T[T.length - 1]; }
     function push(t, a, b) { t.text = raw.slice(a, b).trim(); T.push(t); }
@@ -526,7 +530,7 @@
       if ((m = /^(?:아니다|아니아니|아니고|아니라|아니|정정)(?=\s|\d|$)/.exec(rest))) { push({ t: 'not' }, i, i + m[0].length); i += m[0].length; continue; }
 
       var al = aliasAt(s, i, idx), ex = null;
-      var d = dateAt(s, i, today);
+      var d = dateAt(s, i, today, ahead);
       if (!d && !T.some(function (x) { return x.t === 'ex' || x.t === 'q'; }) && (m = /^([이삼]?십[일이삼사오육칠팔구]?)일(?=\s|$)/.exec(rest)) && !unitAt(s, i + m[0].length)) { // '이십오일 스쿼트'
         var dn = dayOnly(kn(m[1]), today); if (dn) d = { end: i + m[0].length, date: dn };
       }
@@ -789,7 +793,7 @@
     else if (UNDO2.test(raw)) return { items: [], leftovers: '', command: 'undo', bare: true };
     else if ((um = UNDO0.exec(raw) && !UNDO1.exec(raw) ? UNDO0.exec(raw) : UNDO1.exec(raw))) { command = 'undo'; raw = raw.slice(0, um.index) + ' ' + raw.slice(um.index + um[0].length); }
     s = canon(lower(raw));
-    var T = tokenize(s, raw, today, idx), segs = [], left = [], cur = null, date = null, firstDate = null, dateBad = false;
+    var T = tokenize(s, raw, today, idx, ctx.ahead), segs = [], left = [], cur = null, date = null, firstDate = null, dateBad = false;
     var pend = [], mods = [], i, t, hint = null, total = false, bodyw = false, neg = false, ov = null;
 
     function open(o) { ov = null; cur = { id: o.id, raw: o.raw, q: [], date: date, unsure: o.unsure, fuzz: o.fuzz, lead: o.lead }; segs.push(cur); if (dateBad) cur.unsure = cur.odd = true; if (bodyw) { cur.bodyw = true; bodyw = false; } }
@@ -902,7 +906,7 @@
         var b = buildAll(p);
         sets = sets.concat(b.sets); un = un || b.unsure; dbt = dbt || b.doubt; if (p.fuzz) { fuzz = true; rest = rest || buildAll(Object.assign({}, p, { unsure: !!p.odd })).doubt; } else rest = rest || b.doubt; ss = ss || b.setSaid; for (var gk in b.gaps) gaps[gk] = true; left = left.concat(b.left);
       });
-      if (g.date > today || /(?:^|\s)(?:내일|모레)/.test(raw)) un = dbt = rest = true;
+      if (g.date > today && !ctx.ahead || /(?:^|\s)(?:내일|모레)/.test(raw)) un = dbt = rest = true;
       return { ex: g.id, rawName: g.raw || (g.id ? DATA.byId(g.id).name : ''), sets: sets, date: g.date, dateSaid: g.said, unsure: un,
         doubt: dbt, nameOnly: fuzz && !rest, gaps: gaps, setSaid: ss || sets.length > 1, named: !!g.raw }; // listen.js가 써요: 헷갈림 / 안 말한 칸 / 세트 수를 말했는지 / 운동 이름을 말했는지
     });
