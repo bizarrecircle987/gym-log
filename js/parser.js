@@ -367,7 +367,7 @@
   // 운동 앞의 기구·자세 말. 뜻이 달라질 수 있는 기구는 확인을 받아요
   var MOD_SAFE = /^(?:와이드|와이드그립|시티드|스탠딩|플랫|스트릭트|고중량|저중량|중량|바벨|올림픽|정지|퍼즈|포즈|템포|풀|딥|머신)$/;
   var MOD_ASK = /^(?:덤벨|케이블|스미스|스미스머신|해머|클로즈|클로즈그립|내로우|언더그립|리버스|원암|원레그|싱글레그|싱글암|한팔|한손|한다리|케틀벨|밴드|랜드마인|트랩바|이지바|로프|하프|데피싯|인클라인|디클라인)$/;
-  var BODY = /^(?:가슴|등|어깨|팔|하체|상체|복근|코어|엉덩이|다리|이두|삼두|전완|승모|광배|전신)(?:운동|은|는|이랑|하고|날)*$/;
+  var BODY = /^(?:가슴|등|어깨|팔|하체|상체|복근|코어|엉덩이|둔근|다리|햄스트링|종아리|이두|삼두|전완|승모|광배|전신)(?:운동|은|는|이랑|하고|날)*$/;
   var COMMENT = /(?:게|고|는데|지만|다|면서|아서|어서|해서|네요?|어요|아요|에요|했어|었어|았어|겠어|처럼|까지|부터|느낌|입니다|거든|거야|더라|듯|때문에|라서|니까|동안|바람에|너무|많이|조금|약간|아주|정말|벌써|드디어|역시|아마|기분|최고|컨디션|갔어|왔어|았고|었고|때|만에|내일|모레|아침|점심|저녁|새벽|오전|오후|밤|집에서|헬스장에서)$/;
 
   // ───────────────────────── 토큰
@@ -771,7 +771,7 @@
   var CALL = /\s*(?:좀\s*)?(?:불러\s*(?:와|오기|오자|줘|봐)|가져\s*와|꺼내|열어|시작(?:해|하자|할게|할래)?)\s*(?:줘|줄래|주세요|줘요|요|봐)?\s*[.!?]*\s*$/;
   function ownRoutine(text, names) {
     var t = String(text || '').replace(ROUTINE_PRE, ''), m = CALL.exec(t); if (!m || !m.index || !names || !names.length) return null;
-    function k(x) { return String(x).toLowerCase().replace(/[\s.,!?]+/g, ''); }
+    function k(x) { return String(x).toLowerCase().replace(/[\s.,!?]+/g, '').replace(/다리/g, '하체').replace(/엉덩이|힙/g, '둔근').replace(/코어/g, '복근'); } // 옛 부위 말로 불러도 같아요
     var full = k(t.slice(0, m.index)), said = full.replace(/(?:을|를|으로|로)$/, ''), i, bare = function (x) { return k(x).replace(/루틴$/, ''); }, core = function (x) { return bare(x).replace(/(?:하는)?날$/, ''); };
     if (!said) return null;
     for (i = 0; i < names.length; i++) if (k(names[i]) === said || k(names[i]) === full) return names[i];

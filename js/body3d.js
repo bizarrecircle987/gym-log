@@ -150,8 +150,8 @@
     '등': ['traps_upper', 'traps_mid', 'traps_lower', 'rhomboids', 'lats_upper', 'lats_lower', 'erectors', 'rotator_cuff'],
     '어깨': ['delt_front', 'delt_side', 'delt_rear'],
     '팔': ['biceps', 'brachialis', 'triceps_long', 'triceps_lateral', 'forearm_flexors', 'forearm_extensors'],
-    '코어': ['abs_upper', 'abs_lower', 'obliques'], '엉덩이': ['glute_max', 'glute_med'],
-    '다리': ['quads_rectus', 'quads_lateral', 'quads_medial', 'hamstrings', 'adductors', 'calves_gastro', 'calves_soleus']
+    '복근': ['abs_upper', 'abs_lower', 'obliques'], '둔근': ['glute_max', 'glute_med'],
+    '하체': ['quads_rectus', 'quads_lateral', 'quads_medial', 'hamstrings', 'adductors', 'calves_gastro', 'calves_soleus']
   };
   // segments along the trunk and legs, top to bottom, then along the arm. Neighbours touch, so any run of them is one piece.
   var HEAD = 0, THORAX = 1, RIBS = 2, ABDOMEN = 3, HIP_A = 4, HIP_B = 5, BUTTOCK = 6, THIGH = 7, SHANK = 8, SHOULDER = 9, UPPER_ARM = 10, FOREARM = 11, NSEG = 12;

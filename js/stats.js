@@ -179,7 +179,7 @@
     return { days: Object.keys(days).length, setCount: a.length, volume: v };
   }
 
-  var api = { range: range, inRange: inRange, e1rm: e1rm, stress: stress, daily: daily, progress: progress, compare: compare, groupTotals: groupTotals, summary: summary, addDays: addDays, addMonths: addMonths };
+  var api = { range: range, inRange: inRange, e1rm: e1rm, stress: stress, daily: daily, progress: progress, compare: compare, groupTotals: groupTotals, summary: summary, dayNo: dayNo, addDays: addDays, addMonths: addMonths };
   root.GymStats = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

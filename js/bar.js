@@ -21,8 +21,8 @@ function lay(sets, { W, ref = 0, name = x => String(x.kg), big = 0 }) { // big: 
   }
   return out;
 }
-/* 무게 한 칸: 봉 2.5kg, 덤벨 1kg, 나머지는 10kg 아래에서 1kg */
-const stepKg = (kg, d, kind) => kind === 'bar' ? 2.5 : kind === 'db' ? 1 : (d > 0 ? Math.abs(kg) < 10 : Math.abs(kg) <= 10) ? 1 : 2.5;
+/* 무게 한 칸: 봉 2.5kg, 덤벨 2kg, 나머지는 10kg 아래에서 1kg */
+const stepKg = (kg, d, kind) => kind === 'bar' ? 2.5 : kind === 'db' ? 2 : (d > 0 ? Math.abs(kg) < 10 : Math.abs(kg) <= 10) ? 1 : 2.5;
 function walkKg(kg, n, kind) { const lo = kg < 0 ? -300 : 0, hi = kg < 0 ? 0 : 500, d = Math.sign(n); let v = kg, k = 0; for (; k < Math.abs(n); k++) { const x = clamp(Math.round((v + d * stepKg(v, kg < 0 ? -d : d, kind)) * 100) / 100, lo, hi); if (x === v) break; v = x; } return { v: v || 0, n: d * k }; }
 /* 횟수 한 칸: 1회, 시간은 5초 (2분부터 10초, 10분부터 1분) */
 function walkRep(x, n) { const t = x.sec != null, d = Math.sign(n); let v = t ? x.sec : x.reps; for (let k = 0; k < Math.abs(n); k++) v = clamp(v + d * (!t ? 1 : (d > 0 ? v >= 600 : v > 600) ? 60 : (d > 0 ? v >= 120 : v > 120) ? 10 : 5), 1, t ? 14400 : 999); return t ? { reps: x.reps, sec: v } : { reps: v, sec: null }; }

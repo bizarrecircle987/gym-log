@@ -3,29 +3,27 @@
 (function (root) {
 'use strict';
 var node = typeof require !== 'undefined' && !root.GymData, D = root.GymData || require('./data.js'), T = root.GymStats || require('./stats.js');
-var KO = { calves_gastro: '종아리', calves_soleus: '종아리', glute_med: '엉덩이 옆쪽', adductors: '허벅지 안쪽', rotator_cuff: '어깨 뒤 안쪽', delt_rear: '어깨 뒤쪽', delt_side: '어깨 옆쪽', delt_front: '어깨 앞쪽', forearm_extensors: '팔뚝 바깥쪽', forearm_flexors: '팔뚝 안쪽', erectors: '허리', traps_upper: '승모 위쪽', traps_mid: '승모 가운데', traps_lower: '승모 아래쪽', rhomboids: '날개뼈 사이', lats_upper: '광배 위쪽', lats_lower: '광배 아래쪽', quads_rectus: '앞허벅지 가운데', quads_lateral: '앞허벅지 바깥쪽', quads_medial: '앞허벅지 안쪽', hamstrings: '뒤허벅지', glute_max: '엉덩이', triceps_long: '삼두 안쪽', triceps_lateral: '삼두 바깥쪽', brachialis: '이두 아래쪽' };
 var MU = {}; D.MUSCLES.forEach(function (m) { MU[m.id] = m; });
 var ALL = '0000-01-01';
-function ko(id) { return KO[id] || MU[id].name; }
+function ko(id) { return MU[id].name; }
 function n1(v) { return (Math.round(v * 10) / 10).toLocaleString('ko-KR', { maximumFractionDigits: 1 }); }
 function n0(v) { return Math.round(v).toLocaleString('ko-KR'); }
 function kgs(v) { return (Math.round(v * 100) / 100).toLocaleString('ko-KR', { maximumFractionDigits: 2 }); }
 function secs(s) { s = Math.round(s); var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60; return [h && h + '시간', m && m + '분', (r || !s) && r + '초'].filter(Boolean).join(' '); }
-var M = {
-  maxKg: { n: '무게', f: function (v) { return (v < 0 ? '보조 ' : '') + n1(Math.abs(v)) + 'kg'; }, h: '그날 든 가장 무거운 무게예요.' },
-  maxReps: { n: '횟수', f: function (v) { return n0(v) + '회'; }, h: '한 세트에 가장 많이 한 횟수예요.' },
-  volume: { n: '총 든 무게', f: function (v) { return n0(v) + 'kg'; }, h: '무게와 횟수를 곱해 하루치를 모두 더했어요.' },
-  maxSec: { n: '시간', f: secs, h: '한 번에 가장 오래 한 시간이에요.' }
-};
 function median(v) { v = v.slice().sort(function (a, b) { return a - b; }); var n = v.length; return n ? (v[(n - 1) >> 1] + v[n >> 1]) / 2 : 0; }
 var CUT = [.8, 1.12, 1.3], HARD = ['쉬는 날이에요', '평소보다 가벼웠어요', '평소만큼 했어요', '평소보다 힘들었어요', '아주 힘든 날이었어요'];
 var USED = ['', '조금', '같이', '주로'];          // 이날 한 것끼리 견준 순서
 
-/* 이름 줄이기. 셋 다 있으면 '가슴', 일부면 '앞허벅지(바깥쪽, 안쪽)' */
-var FAM = [['가슴', ['윗가슴', '가운데 가슴', '아랫가슴']], ['배', ['윗배', '아랫배']]], PRE = { '앞허벅지': 3, '광배': 2, '승모': 3, '삼두': 2, '팔뚝': 2 };
+/* 이름 줄이기. 한 부위를 다 쓰면 부위 이름('가슴'), '상부 승모'처럼 끝말이 같은 것 몇은 '상부·중앙 승모' */
+var FAM = [['가슴', 'chest_upper chest_mid chest_lower'], ['복근', 'abs_upper abs_lower'], ['승모', 'traps_upper traps_mid traps_lower'], ['광배', 'lats_upper lats_lower'], ['삼각근', 'delt_front delt_side delt_rear'], ['삼두', 'triceps_long triceps_lateral'], ['전완', 'forearm_flexors forearm_extensors'], ['둔근', 'glute_max glute_med'], ['대퇴사두', 'quads_rectus quads_lateral quads_medial'], ['종아리', 'calves_gastro calves_soleus']]
+  .map(function (f) { return [f[0], f[1].split(' ').map(function (id) { return MU[id].name; })]; });
 function short(a) {
-  FAM.forEach(function (f) { if (f[1].every(function (n) { return a.indexOf(n) >= 0; })) { var i = Math.min.apply(0, f[1].map(function (n) { return a.indexOf(n); })); a[i] = f[0]; a = a.filter(function (n) { return f[1].indexOf(n) < 0; }); } });
-  Object.keys(PRE).forEach(function (p) { var m = a.filter(function (n) { return n.indexOf(p + ' ') === 0; }); if (m.length < 2) return; var i = a.indexOf(m[0]); a[i] = m.length === PRE[p] ? p : p + '(' + m.map(function (n) { return n.slice(p.length + 1); }).join(', ') + ')'; a = a.filter(function (n) { return m.indexOf(n) < 0; }); });
+  FAM.forEach(function (f) {
+    var m = a.filter(function (n) { return f[1].indexOf(n) >= 0; }), tail = ' ' + f[0]; if (m.length < 2) return;
+    var all = m.length === f[1].length; if (!all && !m.every(function (n) { return n.slice(-tail.length) === tail; })) return;
+    a[a.indexOf(m[0])] = all ? f[0] : m.map(function (n) { return n.slice(0, -tail.length); }).join('·') + tail;
+    a = a.filter(function (n) { return m.indexOf(n) < 0; });
+  });
   return a;
 }
 /* 묶음(높은 것부터)마다 근육 이름. 같은 이름은 가장 높은 묶음에 한 번만 */
@@ -37,23 +35,11 @@ function byTier(tier, val) {
   out.forEach(function (g) { g.names = short(g.names); });
   return out;
 }
-function metrics(ex, own) {
-  var e = D.byId(ex); own = own || [];
-  if (own.length ? own.every(function (s) { return s.sec != null; }) : e.type === 'time') return ['maxSec'];
-  if (own.length ? own.some(function (s) { return s.kg; }) : e.type === 'weight') return ['maxKg', 'maxReps', 'volume'];
-  return e.bw ? ['maxReps', 'volume'] : ['maxReps'];
-}
-
-/* 그래프의 기간과 막대. 한 막대 = 하루 | 7일 | 달력의 한 달. 막대끼리 길이가 같아야 견줄 수 있어서
-   1달은 오늘까지 4주, 3달은 13주예요. prev = 바로 앞의 같은 길이. */
+/* 몸과 달력의 기간. 1달은 오늘까지 4주, 3달은 13주, 1년은 달력의 열두 달. 그래프의 기간은 js/lines.js */
 function period(key, today, custom) {
-  var add = T.addDays, bins = [], unit = 'week', from, to = today, i, mo = function (d, n) { return T.addMonths(d.slice(0, 7) + '-01', n); };
-  if (key === 'custom') { var c = T.range('custom', today, custom); from = c.from; to = c.to; } else from = key === '1y' ? mo(today, -11) : add(today, key === '1w' ? -6 : key === '1m' ? -27 : -90);
-  var len = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
-  if (key === '1y' || (key === 'custom' && len > 182)) { unit = 'month'; for (i = mo(from, 0); i <= to; i = mo(i, 1)) { var e = add(mo(i, 1), -1); bins.push({ from: i < from ? from : i, to: e > to ? to : e }); } }
-  else if (len <= 14) { unit = 'day'; for (i = from; i <= to; i = add(i, 1)) bins.push({ from: i, to: i }); }
-  else for (i = to; i >= from; i = add(i, -7)) { var a = add(i, -6); bins.unshift({ from: a < from ? from : a, to: i }); }
-  return { key: key, from: from, to: to, len: len, unit: unit, bins: bins, prev: key === '1y' ? { from: mo(from, -12), to: T.addMonths(to, -12) } : { from: add(from, -len), to: add(from, -1) } };
+  var add = T.addDays, from, to = today;
+  if (key === 'custom') { var c = T.range('custom', today, custom); from = c.from; to = c.to; } else from = key === '1y' ? T.addMonths(today.slice(0, 7) + '-01', -11) : add(today, key === '1w' ? -6 : key === '1m' ? -27 : -90);
+  return { key: key, from: from, to: to, len: T.dayNo(to) - T.dayNo(from) + 1 };
 }
 
 function make(sets, o) {
@@ -73,10 +59,10 @@ function make(sets, o) {
   function used(d) {
     c.used = c.used || {}; if (c.used[d]) return c.used[d];
     var b = load(d).by, max = 0, own = {}, h = hard(d).l, tier = {}, lv = {}, id;
-    label(d).forEach(function (g) { own[g] = 1; }); if (own['다리']) own['엉덩이'] = 1; if (own['엉덩이']) own['다리'] = 1;
+    label(d).forEach(function (g) { own[g] = 1; }); if (own['하체']) own['둔근'] = 1; if (own['둔근']) own['하체'] = 1;
     for (id in b) max = Math.max(max, b[id]);
     for (id in b) { var r = b[id] / max; if (b[id] >= Math.min(1, max) && r >= (own[MU[id].group] ? .15 : .35) || r > .999) tier[id] = r >= .66 ? 3 : r >= .36 ? 2 : 1; }
-    D.MUSCLES.forEach(function (m) { if (!tier[m.id] && b[m.id] > 0 && Object.keys(tier).some(function (x) { return ko(x) === ko(m.id); })) tier[m.id] = 1; });   // 이름이 같은 짝(종아리)은 함께
+    D.MUSCLES.forEach(function (m) { if (!tier[m.id] && b[m.id] > 0 && Object.keys(tier).some(function (x) { return /^calves_/.test(m.id) && /^calves_/.test(x); })) tier[m.id] = 1; });   // 종아리 짝은 함께
     for (id in tier) lv[id] = tier[id] === 1 ? 1 : tier[id] + (h > 2 ? 1 : 0);   // 힘든 날일수록 색도 세요
     return (c.used[d] = { tier: tier, lv: lv, ids: Object.keys(tier), groups: byTier(tier, b).map(function (g) { g.lv = lv[g.ids[0]]; return g; }) });
   }
@@ -87,31 +73,28 @@ function make(sets, o) {
     var use = same.length >= 3 ? same : near.length >= 4 ? near : null, u = use ? median(use.map(function (x) { return load(x).sum; })) : 0, r = u ? load(d).sum / u : 1;
     return (c.hard[d] = { l: !u ? 2 : grade(r), r: r, part: part, base: !use ? '' : use === same ? 'part' : 'all' });
   }
-  /* 막대그래프: 세트 수와 힘든 정도(그 안의 운동한 날들의 평균). 앞 기간은 기록이 처음부터 있을 때만 견줘요. */
-  function bars(p) {
-    var n = function (r) { return days.reduce(function (a, d) { return d >= r.from && d <= r.to ? a + by[d].length : a; }, 0); };
-    var b = p.bins.map(function (x) { var ds = days.filter(function (d) { return d >= x.from && d <= x.to; }), v = ds.length ? ds.reduce(function (a, d) { return a + hard(d).r; }, 0) / ds.length : 0; return { from: x.from, to: x.to, days: ds, sets: n(x), l: !ds.length ? 0 : ds.length === 1 ? hard(ds[0]).l : grade(v) }; });
-    var old = days.length > 0 && days[0] <= p.prev.from, prev = old ? n(p.prev) : null;
-    return { p: p, bars: b, total: b.reduce(function (a, x) { return a + x.sets; }, 0), days: b.reduce(function (a, x) { return a + x.days.length; }, 0), prev: prev, avg: prev == null ? null : prev / p.bins.length };
-  }
-  /* 부위마다 몇 세트 했는지. 운동 하나는 부위 하나로만 세서, 모두 더하면 막대의 합과 같아요. */
-  function parts(p) { var n = {}; sets.forEach(function (s) { if (s.date >= p.from && s.date <= p.to) { var g = D.byId(s.ex).group; n[g] = (n[g] || 0) + 1; } }); return Object.keys(n).map(function (g) { return { group: g, sets: n[g] }; }).sort(function (a, b) { return b.sets - a.sets || D.GROUPS.indexOf(a.group) - D.GROUPS.indexOf(b.group); }); }
-  /* 몸 화면의 목록: parts()와 같은 세트 수를 한 주로 나눈 것 + 그 안의 근육(많이 쓴 순, 색은 stress의 단계).
-     helped = 그 부위 운동은 안 했지만 다른 운동이 한 주 한 세트 넘게 쓴 부위. rest = 안 한 부위와, 한 부위 안에서 전혀 안 쓴 근육 */
-  function perPart(p) {
-    var st = stress(p), b = st.byMuscle, own = {}, rows = [], rest = { groups: [], ids: [] }; parts(p).forEach(function (x) { own[x.group] = x.sets; });
-    D.GROUPS.forEach(function (g, i) {
-      var ms = D.MUSCLES.filter(function (m) { return m.group === g; }).map(function (m) { return m.id; }).sort(function (x, y) { return b[y].perWeek - b[x].perWeek; }), n = own[g] || 0;
-      if (!ms.length) return;   // 유산소는 부위가 아니에요
-      if (!n && !b[ms[0]].level) {   // 3D에 색이 켜지면(level 1부터) 거들기라도 한 부위예요
-        rest.groups.push(g); rest.ids = rest.ids.concat(ms); return; }
-      rows.push({ group: g, i: i, sets: n, perWeek: n / st.weeks, helped: !n, level: b[ms[0]].level, muscles: ms.filter(function (id) { return b[id].sets > 0; }) });
-      rest.ids = rest.ids.concat(ms.filter(function (id) { return !(b[id].sets > 0); }));
+  /* 몸 화면: 한 세트는 그 운동이 근육을 쓰는 만큼(data.js의 muscles)으로 세요. 근육 차례는 D.MUSCLES.
+     mem(d) = 옅어지는 기억: 매주 v세트를 이어 가면 v, 두 주 쉬면 절반. 색과 크기가 이 값 하나를 따라요
+     avg(d) = 그날까지 4주 동안 한 주에 몇 세트(숫자). 기록이 4주가 안 되면 있는 만큼으로 나눠요
+     날짜는 모두 날 번호(T.dayNo). first = 첫 기록, 없으면 null. old(d) = 한 달 전과 견줄 만한지 */
+  function grown() {
+    if (c.grown) return c.grown;
+    var n = D.MUSCLES.length, at = {}, pos = {}, zero = new Float32Array(n), last = T.dayNo(TODAY), first = null, day = {}, mems = [], k = Math.exp(-1 / 21);
+    D.MUSCLES.forEach(function (m, i) { pos[m.id] = i; });
+    sets.forEach(function (s) {
+      var m = D.byId(s.ex).muscles, d = T.dayNo(s.date), id, v; if (d > last) return;
+      for (id in m) if (m[id] > 0 && id in pos) { v = at[d] = at[d] || new Float32Array(n); v[pos[id]] += m[id]; (day[d] = day[d] || []).push([s.ex, pos[id], m[id]]); if (first === null || d < first) first = d; }
     });
-    rows.sort(function (x, y) { return y.sets - x.sets || (x.sets ? 0 : b[y.muscles[0]].perWeek - b[x.muscles[0]].perWeek) || x.i - y.i; });
-    var seen = {}, names = rest.ids.filter(function (id) { return own[MU[id].group]; }).map(ko).filter(function (n) { return seen[n] ? 0 : (seen[n] = 1); });
-    rest.names = rest.groups.map(function (g) { return g === '엉덩이' ? '힙' : g; }).concat(short(names));
-    return { weeks: st.weeks, rows: rows, rest: rest };
+    var from = first === null ? last : Math.max(first, last - 900); // 그보다 앞은 다 옅어져서 안 보여요
+    for (var d = from, x = zero; first !== null && d <= last; d++) { x = x.map(function (v, i) { return v * k + (at[d] ? at[d][i] * 7 : 0) * (1 - k); }); mems.push(x); }
+    var avgs = {}, weeks = function (d) { return Math.max(7, Math.min(28, d - first + 1)) / 7; };
+    return (c.grown = {
+      first: first, last: last,
+      mem: function (d) { if (first === null || d < from) return zero; var f = 1 - Math.pow(k, Math.max(7, d - first + 1)); return mems[Math.min(d, last) - from].map(function (v) { return v / f; }); },
+      avg: function (d) { if (avgs[d]) return avgs[d]; var w = new Float32Array(n), q = weeks(d); for (var j = d - 27; j <= d; j++) if (at[j]) for (var i = 0; i < n; i++) w[i] += at[j][i] / q; return (avgs[d] = w); },
+      old: function (d) { return first !== null && d - 28 - first >= 6; },
+      top: function (d, i) { var m = {}, sum = 0; for (var j = d - 27; j <= d; j++) (day[j] || []).forEach(function (x) { if (x[1] === i) { m[x[0]] = (m[x[0]] || 0) + x[2]; sum += x[2]; } }); return Object.keys(m).sort(function (a, b) { return m[b] - m[a]; }).map(function (ex) { return { ex: ex, share: m[ex] / sum }; }); }
+    });
   }
   function grade(r) { return r < CUT[0] ? 1 : r < CUT[1] ? 2 : r < CUT[2] ? 3 : 4; }
   function main(d) { c.main = c.main || {}; return c.main[d] || (c.main[d] = label(d)[0]); }
@@ -129,36 +112,7 @@ function make(sets, o) {
     if (k !== 0 || Math.abs(r) < 2) return same;
     return w(r > 0 ? 'up' : 'down', n0(Math.abs(r)) + '회');
   }
-  /* 기간 동안의 변화. 3번 넘게 했으면 처음 3분의 1과 최근 3분의 1을, 아니면 바로 전 운동과 견줘요. */
-  function change(ex, r) {
-    var inr = T.progress(sets, ex, r, BODY), hist = T.progress(sets, ex, { from: ALL, to: r.to }, BODY), q = r, n = inr;
-    if (inr.length < 3 && hist.length > 1) { n = hist.slice(-2); q = { from: n[0].date, to: r.to }; }
-    var x = n.length > 1 ? T.compare(sets, ex, q, BODY) : null, ms = metrics(ex, sets.filter(function (s) { return s.ex === ex; })), v = { ex: ex, name: D.byId(ex).name, days: inr, ms: ms, c: x, st: 'new', k: ms[0], n: Math.max(1, Math.round(n.length / 3)) };
-    if (!x) return v;
-    var p = (x[ms[0] === 'maxKg' ? 'e1rm' : ms[0]] || {}).pct || 0; v.st = p >= 3 ? 'up' : p <= -3 ? 'down' : 'flat';
-    var w = ms[0] === 'maxKg' ? x.maxKg.pct || 0 : 0; if (Math.abs(w) >= 1 && w * p > -Math.abs(w) * 3) v.st = w > 0 ? 'up' : 'down';
-    if (v.st !== 'flat') {
-      var sg = v.st === 'up' ? 1 : -1, ok = ms.filter(function (k) { if (k === 'volume') return false; var y = diff(x, k); return y * sg > 0 && Math.abs(y) >= (k === 'maxKg' ? .1 : 1); })[0];
-      if (ok) v.k = ok; else v.st = 'flat';
-    }
-    v.d = diff(x, v.k); return v;
-  }
-  function diff(x, k) { var y = x[k]; if (!y || y.from == null || y.to == null) return 0; var q = k === 'maxKg' ? 10 : 1; return (Math.round(y.to * q) - Math.round(y.from * q)) / q; }
-  function delta(v) { return v.st === 'new' ? '한 번 했어요' : v.st === 'flat' ? '비슷해요' : (v.d > 0 ? '+' : '−') + M[v.k].f(Math.abs(v.d)); }
-  function model(r) {
-    var key = r.from + r.to; c.model = c.model || {}; if (c.model[key]) return c.model[key];
-    var cnt = {}, inr = T.inRange(sets, r), m = { r: r, sets: inr, up: [], flat: [], down: [], new: [] }; inr.forEach(function (s) { cnt[s.ex] = (cnt[s.ex] || 0) + 1; });
-    Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a] || (a < b ? -1 : 1); }).forEach(function (id) { var v = change(id, r); m[v.st].push(v); });
-    var big = function (a, b) { return (b.k === 'maxKg') - (a.k === 'maxKg') || Math.abs(b.d) - Math.abs(a.d); }; m.up.sort(big); m.down.sort(big);
-    m.ex = m.up.concat(m.flat, m.down, m.new); m.sum = T.summary(sets, r, BODY);
-    var u = m.up.length, d = m.down.length, k = u + d + m.flat.length;
-    // 견줄 기록이 적어도(운동 3개, 6일 미만) 달라진 것은 달라졌다고 말해요. early는 견줄 것이 하나도 없을 때만
-    m.few = days.length < 6 || k < 3;
-    m.verdict = !k ? 'early' : m.few ? (u && d ? 'mixed' : u ? 'up' : d ? 'down' : 'flat') : u > k / 2 ? 'up' : d > k / 2 || (d > u && d >= k / 3) ? 'down' : 'flat';
-    return (c.model[key] = m);
-  }
-  function stress(r) { var key = r.from + r.to; c.st = c.st || {}; return c.st[key] || (c.st[key] = T.stress(sets, sets, r, BODY, TODAY)); }
-  return { sets: sets, days: days, daySets: daySets, load: load, label: label, main: main, used: used, hard: hard, bars: bars, parts: parts, perPart: perPart, muscle: muscle, versus: versus, change: change, diff: diff, delta: delta, model: model, stress: stress, points: function (ex, r) { return T.progress(sets, ex, r, BODY); } };
+  return { sets: sets, days: days, daySets: daySets, load: load, label: label, main: main, used: used, hard: hard, grown: grown, muscle: muscle, versus: versus };
 }
 /* 운동별로 묶고, 이어진 같은 무게끼리 한 줄 */
 function blocks(sets) {
@@ -169,6 +123,6 @@ function blocks(sets) {
   });
   return out;
 }
-var api = { make: make, period: period, blocks: blocks, byTier: byTier, metrics: metrics, M: M, HARD: HARD, CUT: CUT, USED: USED, ko: ko, n1: n1, n0: n0, kg: kgs, secs: secs };
+var api = { make: make, period: period, blocks: blocks, byTier: byTier, HARD: HARD, CUT: CUT, USED: USED, ko: ko, n1: n1, n0: n0, kg: kgs, secs: secs };
 root.GymCalc = api; if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -3,21 +3,27 @@
   'use strict';
 
   var MUSCLES = [
-    ['chest_upper', '윗가슴', '가슴'], ['chest_mid', '가운데 가슴', '가슴'], ['chest_lower', '아랫가슴', '가슴'],
-    ['traps_upper', '승모 상부', '등'], ['traps_mid', '승모 중부', '등'], ['traps_lower', '승모 하부', '등'],
-    ['rhomboids', '능형근', '등'], ['lats_upper', '광배 상부', '등'], ['lats_lower', '광배 하부', '등'],
-    ['erectors', '척추기립근', '등'], ['rotator_cuff', '회전근개·대원근', '등'],
-    ['delt_front', '전면 어깨', '어깨'], ['delt_side', '측면 어깨', '어깨'], ['delt_rear', '후면 어깨', '어깨'],
+    ['chest_upper', '상부 가슴', '가슴'], ['chest_mid', '중앙 가슴', '가슴'], ['chest_lower', '하부 가슴', '가슴'],
+    ['traps_upper', '상부 승모', '등'], ['traps_mid', '중앙 승모', '등'], ['traps_lower', '하부 승모', '등'],
+    ['rhomboids', '능형근', '등'], ['lats_upper', '상부 광배', '등'], ['lats_lower', '하부 광배', '등'],
+    ['erectors', '기립근', '등'], ['rotator_cuff', '대원근·회전근개', '등'],
+    ['delt_front', '전면 삼각근', '어깨'], ['delt_side', '측면 삼각근', '어깨'], ['delt_rear', '후면 삼각근', '어깨'],
     ['biceps', '이두', '팔'], ['brachialis', '상완근', '팔'], ['triceps_long', '삼두 장두', '팔'],
-    ['triceps_lateral', '삼두 외측·내측', '팔'], ['forearm_flexors', '전완 안쪽', '팔'], ['forearm_extensors', '전완 바깥쪽', '팔'],
-    ['abs_upper', '윗배', '코어'], ['abs_lower', '아랫배', '코어'], ['obliques', '옆구리', '코어'],
-    ['glute_max', '대둔근', '엉덩이'], ['glute_med', '중둔근', '엉덩이'],
-    ['quads_rectus', '대퇴직근', '다리'], ['quads_lateral', '허벅지 바깥쪽', '다리'], ['quads_medial', '허벅지 안쪽 앞', '다리'],
-    ['hamstrings', '햄스트링', '다리'], ['adductors', '내전근', '다리'], ['calves_gastro', '비복근', '다리'], ['calves_soleus', '가자미근', '다리']
+    ['triceps_lateral', '삼두 외측두', '팔'], ['forearm_flexors', '전완 굴곡근', '팔'], ['forearm_extensors', '전완 신전근', '팔'],
+    ['abs_upper', '상복부', '복근'], ['abs_lower', '하복부', '복근'], ['obliques', '외복사근', '복근'],
+    ['glute_max', '대둔근', '둔근'], ['glute_med', '중둔근', '둔근'],
+    ['quads_rectus', '대퇴직근', '하체'], ['quads_lateral', '외측광근', '하체'], ['quads_medial', '내측광근', '하체'],
+    ['hamstrings', '햄스트링', '하체'], ['adductors', '내전근', '하체'], ['calves_gastro', '비복근', '하체'], ['calves_soleus', '가자미근', '하체']
   ].map(function (m) { return { id: m[0], name: m[1], group: m[2] }; });
 
   // '유산소'에는 근육이 없고, 운동 분류에만 쓰여요.
-  var GROUPS = ['가슴', '등', '어깨', '팔', '코어', '엉덩이', '다리', '유산소'];
+  var GROUPS = ['가슴', '등', '어깨', '팔', '복근', '둔근', '하체', '유산소'];
+  /* 분류의 옛 이름. 저장(gym.v1·백업·온라인)에는 옛 이름을 그대로 둬서 옛 앱과 새 앱이 서로 읽어요. 화면에는 새 이름만.
+     groupName: 저장된 것 → 화면, storedGroup: 화면 → 저장, routineName: 옛 이름으로 저절로 지어진 루틴 이름 */
+  var NEW = { '코어': '복근', '엉덩이': '둔근', '다리': '하체' };
+  function groupName(g) { return Object.prototype.hasOwnProperty.call(NEW, g) ? NEW[g] : g; }
+  function storedGroup(g) { for (var k in NEW) if (NEW[k] === g) return k; return g; }
+  function routineName(n) { return String(n).replace(/^(코어|엉덩이|다리)(?= 하는 날(?: \d+)?$)/, function (g) { return NEW[g]; }); }
 
   // 근육 약어
   var K = {
@@ -54,8 +60,8 @@
     ['assisted_dips', '어시스트 딥스', '가슴', 'b', .95, 'cl1 ta.8 cm.6 to.5 df.45', '어시스트딥,딥스머신,머신딥스,어시스티드딥스,보조딥스'],
     // ── 등
     ['deadlift', '데드리프트', '등', 'w', 0, 'er1 gx.85 hs.7 tu.5 tm.4 lu.3 ll.4 ff.5 ad.4 ql.35 qm.35 qr.2 rh.3 au.2', '데드,컨벤데드,컨벤셔널데드,컨벤셔널데드리프트,컨벤셔널,바벨데드,바벨데드리프트,데드리프,데드리프드,데들리프트,데드맆,데드립트,데드리프터,대드리프트,deadlift,dead lift'],
-    ['sumo_deadlift', '스모 데드리프트', '엉덩이', 'w', 0, 'gx1 ad.8 er.7 ql.55 qm.55 hs.5 qr.3 tu.45 tm.35 ff.5 gm.4', '스모데드,스모대드,수모데드리프트,수모데드,스모,sumo deadlift'],
-    ['trapbar_deadlift', '트랩바 데드리프트', '다리', 'w', 0, 'gx1 ql.85 qm.85 qr.45 er.7 hs.5 tu.5 ff.5 ad.4', '트랩바데드,트랩바,헥스바데드리프트,헥스바데드'],
+    ['sumo_deadlift', '스모 데드리프트', '둔근', 'w', 0, 'gx1 ad.8 er.7 ql.55 qm.55 hs.5 qr.3 tu.45 tm.35 ff.5 gm.4', '스모데드,스모대드,수모데드리프트,수모데드,스모,sumo deadlift'],
+    ['trapbar_deadlift', '트랩바 데드리프트', '하체', 'w', 0, 'gx1 ql.85 qm.85 qr.45 er.7 hs.5 tu.5 ff.5 ad.4', '트랩바데드,트랩바,헥스바데드리프트,헥스바데드'],
     ['rack_pull', '랙풀', '등', 'w', 0, 'er1 tu.7 tm.6 gx.6 rh.4 ll.35 lu.3 ff.5 hs.3', '렉풀,락풀,랙풀데드,부분데드리프트,rack pull'],
     ['lat_pulldown', '랫풀다운', '등', 'w', 0, 'lu1 ll.7 rc.5 bi.5 br.35 rh.4 tw.4 tm.3 dr.25 ff.3', '랫풀,렛풀,렛풀다운,랫풀다운머신,와이드랫풀다운,와이드그립랫풀다운,랫다운,랏풀다운,랫폴다운,랫플다운,래풀다운,레풀다운,랩풀다운,랜풀다운,레프풀다운,풀다운,넥풀다운,프론트랫풀다운,비하인드넥랫풀다운,lat pulldown,lat pull down'],
     ['close_grip_pulldown', '클로즈그립 랫풀다운', '등', 'w', 0, 'll1 lu.7 bi.6 br.4 rc.4 rh.35 tw.35 tm.3 ff.3 dr.2', '내로우랫풀다운,내로우그립랫풀다운,브이바랫풀다운,브이바풀다운,클로즈랫풀다운,언더그립랫풀다운,언더그립풀다운,리버스그립랫풀다운,리버스랫풀다운,맥그립랫풀다운,패러럴그립랫풀다운'],
@@ -80,7 +86,7 @@
     ['meadows_row', '메도우 로우', '등', 'w', 0, 'lu1 rc.6 ll.7 rh.6 tm.6 dr.5 bi.4 br.3 ff.3', '메도우즈로우,메도우로,메도우스로우,랜드마인로우'],
     ['db_pullover', '덤벨 풀오버', '등', 'w', 0, 'll1 lu.7 cm.4 cl.4 to.4 rc.35 cu.2', '풀오버,바벨풀오버,pullover'],
     ['back_extension', '백 익스텐션', '등', 'b', .5, 'er1 gx.6 hs.55 ad.15', '백익스텐션,백익스텐션머신,하이퍼익스텐션,하이퍼,45도백익스텐션,로만체어,로만체어백익스텐션,등신전,허리신전,back extension,hyperextension'],
-    ['reverse_hyper', '리버스 하이퍼', '엉덩이', 'b', .35, 'gx1 er.6 hs.6', '리버스하이퍼익스텐션'],
+    ['reverse_hyper', '리버스 하이퍼', '둔근', 'b', .35, 'gx1 er.6 hs.6', '리버스하이퍼익스텐션'],
     ['superman', '슈퍼맨', '등', 'b', .3, 'er1 gx.5 hs.3 tw.3 dr.2', '슈퍼맨운동,수퍼맨'],
     ['good_morning', '굿모닝', '등', 'w', 0, 'er1 hs.85 gx.6 ad.25', '굿모닝엑서사이즈,바벨굿모닝,굳모닝,good morning'],
     ['shrug', '슈러그', '등', 'w', 0, 'tu1 tm.35 ff.4 rh.15', '바벨슈러그,덤벨슈러그,스미스슈러그,머신슈러그,슈럭,쉬러그,슈러크,승모슈러그,shrug,케이블슈러그'],
@@ -128,65 +134,65 @@
     ['triceps_machine', '트라이셉스 머신', '팔', 'w', 0, 'ta1 to.6 cl.2', '삼두머신,트라이셉스익스텐션머신,딥스프레스머신,시티드딥스,시티드딥,시티드딥스머신,삼두익스텐션머신'],
     ['bench_dips', '벤치 딥스', '팔', 'b', .5, 'ta1 to.6 df.4 cl.4', '벤치딥,의자딥스,삼두딥스'],
     // ── 다리
-    ['squat', '스쿼트', '다리', 'w', 0, 'ql1 qm1 qr.55 gx.8 ad.6 er.5 hs.3 gm.3 cs.25 au.2', '바벨스쿼트,백스쿼트,바벨백스쿼트,로우바스쿼트,하이바스쿼트,로우바,하이바,스쾃,스쿼드,스퀏,스퀏트,스쿠트,스꽛,스쿼,스퀴트,스쿼트바벨,squat,back squat,squats'],
-    ['front_squat', '프론트 스쿼트', '다리', 'w', 0, 'ql1 qm1 qr.65 gx.6 ad.45 er.5 tm.25 au.3 cs.25 gm.25', '프런트스쿼트,바벨프론트스쿼트,프론트스쾃,프스쿼트,front squat'],
-    ['smith_squat', '스미스 스쿼트', '다리', 'w', 0, 'ql1 qm1 qr.6 gx.7 ad.5 er.25 hs.25 cs.2', '스미스머신스쿼트,스미스스쾃,smith squat'],
-    ['hack_squat', '핵스쿼트', '다리', 'w', 0, 'ql1 qm1 qr.65 gx.55 ad.45 cs.2', '핵스쿼트머신,핵스쾃,헥스쿼트,헥스쾃,핵스쿼드,브이스쿼트,브이스쿼트머신,v스쿼트,펜듈럼스쿼트,파워스쿼트,리버스핵스쿼트,hack squat'],
-    ['goblet_squat', '고블릿 스쿼트', '다리', 'w', 0, 'ql1 qm1 qr.6 gx.65 ad.55 au.25 er.25 gm.25', '고블렛스쿼트,고블릿,고블렛,고블린스쿼트,덤벨스쿼트,케틀벨스쿼트,덤벨고블릿스쿼트,goblet squat'],
-    ['sumo_squat', '스모 스쿼트', '다리', 'w', 0, 'ad1 gx.85 ql.8 qm.85 qr.4 gm.35 hs.3 er.25', '와이드스쿼트,와이드스탠스스쿼트,스모스쾃,와이드스쾃,덤벨스모스쿼트,케틀벨스모스쿼트,바벨와이드스쿼트,플리에스쿼트,수모스쿼트,sumo squat'],
-    ['belt_squat', '벨트 스쿼트', '다리', 'w', 0, 'ql1 qm1 qr.55 gx.7 ad.5 gm.25 hs.2 cs.2', '벨트스쾃,벨트스쿼트머신,벨트스쿼드,belt squat'],
-    ['sissy_squat', '시시 스쿼트', '다리', 'b', .75, 'qr1 ql.9 qm.9 al.15', '시시스쾃,시시스쿼트머신,씨씨스쿼트,시시스쿼드,씨시스쿼트,sissy squat'],
-    ['bodyweight_squat', '맨몸 스쿼트', '다리', 'b', .65, 'ql1 qm1 qr.5 gx.6 ad.4 hs.2 gm.25 cs.2', '맨몸스쾃,에어스쿼트,점프스쿼트,air squat'],
-    ['leg_press', '레그프레스', '다리', 'w', 0, 'ql1 qm1 qr.5 gx.65 ad.5 hs.25 cs.15', '래그프레스,레그프레스머신,레그푸레스,레그프레쓰,레프,파워레그프레스,시티드레그프레스,45도레그프레스,수평레그프레스,핵프레스,leg press'],
-    ['one_leg_press', '원레그 프레스', '다리', 'w', 0, 'ql1 qm1 qr.5 gx.7 ad.5 gm.35 hs.25 cs.15', '원레그레그프레스,싱글레그프레스,싱글레그레그프레스,한발레그프레스,한다리레그프레스,외발레그프레스,single leg press'],
-    ['leg_extension', '레그 익스텐션', '다리', 'w', 0, 'qr1 ql.95 qm.95', '레익,레그익스텐션머신,레그익스,레그익스텐,레그익스텐전,레그엑스텐션,레그익스탠션,래그익스텐션,래그익스탠션,leg extension'],
-    ['leg_curl', '레그컬', '다리', 'w', 0, 'hs1 cg.35 gx.1', '라잉레그컬,레그컬머신,래그컬,레그칼,레그걸,스탠딩레그컬,햄스트링컬,프론레그컬,라잉레그컬머신,leg curl'],
-    ['seated_leg_curl', '시티드 레그컬', '다리', 'w', 0, 'hs1 cg.3', '시티드레그컬머신,씨티드레그컬,시티드래그컬,시티드레그칼,시티드레그걸,시티드햄스트링컬,앉아서하는레그컬,seated leg curl'],
-    ['rdl', '루마니안 데드리프트', '다리', 'w', 0, 'hs1 gx.85 er.65 ad.4 ff.4 ll.2 tu.2 tm.2', '루마니안데드,루마니안,루데리,루데,알디엘,루마니안대드리프트,루마니아데드리프트,루마니아데드,로마니안데드리프트,로마니안데드,덤벨루마니안데드리프트,덤벨루마니안데드,덤벨데드리프트,덤벨데드,스미스루마니안데드리프트,rdl,romanian deadlift'],
-    ['stiff_leg_deadlift', '스티프 레그 데드리프트', '다리', 'w', 0, 'hs1 er.75 gx.7 ad.3 ff.4 tu.2', '스티프레그데드,스티프데드,스티프데드리프트,스티프,스티프레그드데드리프트,스티프레그드,덤벨스티프데드리프트,stiff leg deadlift'],
-    ['single_leg_rdl', '원레그 데드리프트', '다리', 'w', 0, 'hs1 gx.9 gm.65 er.45 ad.35 ff.3', '원레그데드,싱글레그데드리프트,싱글레그데드,원레그루마니안데드리프트,원레그루마니안,싱글레그루마니안데드리프트,한발데드리프트,한다리데드리프트,외발데드리프트,single leg deadlift'],
-    ['bulgarian_split_squat', '불가리안 스플릿 스쿼트', '다리', 'w', 0, 'ql1 qm1 gx.85 qr.5 gm.6 ad.5 hs.3 cs.2', '불가리안,불스스,불가리안스쿼트,불가리안스플릿,불가리안스플릿스쾃,스플릿스쿼트,덤벨불가리안스플릿스쿼트,덤벨스플릿스쿼트,스미스불가리안스플릿스쿼트,스미스스플릿스쿼트,bulgarian split squat'],
-    ['lunge', '런지', '다리', 'w', 0, 'ql.95 qm.95 gx1 qr.5 gm.55 ad.5 hs.35 cs.25', '덤벨런지,바벨런지,워킹런지,덤벨워킹런지,리버스런지,스미스런지,포워드런지,사이드런지,백런지,런찌,lunge,lunges'],
-    ['bodyweight_lunge', '맨몸 런지', '다리', 'b', .65, 'ql.95 qm.95 gx1 qr.45 gm.55 ad.45 hs.3 cs.25', '맨몸워킹런지,점프런지'],
-    ['step_up', '스텝업', '다리', 'w', 0, 'gx1 ql.9 qm.9 qr.4 gm.55 hs.3 cs.3', '덤벨스텝업,박스스텝업,스탭업,step up'],
-    ['adduction', '힙 어덕션', '다리', 'w', 0, 'ad1', '이너타이,이너타이머신,어덕션,어덕션머신,힙어덕션머신,이너싸이,내전근머신,안쪽허벅지머신,hip adduction'],
-    ['standing_calf_raise', '카프레이즈', '다리', 'w', 0, 'cg1 cs.6', '스탠딩카프레이즈,카프,카프레이즈머신,스미스카프레이즈,덤벨카프레이즈,종아리레이즈,까프레이즈,카프레이스,카푸레이즈,동키카프레이즈,calf raise'],
-    ['seated_calf_raise', '시티드 카프레이즈', '다리', 'w', 0, 'cs1 cg.35', '시티드카프,시티드카프머신,씨티드카프레이즈,시티드카프레이즈머신,seated calf raise'],
-    ['leg_press_calf_raise', '레그프레스 카프레이즈', '다리', 'w', 0, 'cg1 cs.5', '레그프레스카프,레그프레스종아리,카프프레스,카프프레스머신,레그프레스까프레이즈,leg press calf raise,calf press'],
-    ['nordic_curl', '노르딕 컬', '다리', 'b', .6, 'hs1 cg.3 gx.2 er.2', '노르딕햄스트링컬,노르딕햄컬,노르딕,nordic curl'],
-    ['glute_ham_raise', '글루트 햄 레이즈', '다리', 'b', .6, 'hs1 gx.6 er.4 cg.35', '글루트햄,글룻햄레이즈,글루트햄머신,지에이치알,지에이치디,ghr,ghd,glute ham raise'],
-    ['wall_sit', '월싯', '다리', 't', 0, 'ql1 qm1 qr.6 gx.35 ad.3', '벽스쿼트,월시트,투명의자,wall sit'],
+    ['squat', '스쿼트', '하체', 'w', 0, 'ql1 qm1 qr.55 gx.8 ad.6 er.5 hs.3 gm.3 cs.25 au.2', '바벨스쿼트,백스쿼트,바벨백스쿼트,로우바스쿼트,하이바스쿼트,로우바,하이바,스쾃,스쿼드,스퀏,스퀏트,스쿠트,스꽛,스쿼,스퀴트,스쿼트바벨,squat,back squat,squats'],
+    ['front_squat', '프론트 스쿼트', '하체', 'w', 0, 'ql1 qm1 qr.65 gx.6 ad.45 er.5 tm.25 au.3 cs.25 gm.25', '프런트스쿼트,바벨프론트스쿼트,프론트스쾃,프스쿼트,front squat'],
+    ['smith_squat', '스미스 스쿼트', '하체', 'w', 0, 'ql1 qm1 qr.6 gx.7 ad.5 er.25 hs.25 cs.2', '스미스머신스쿼트,스미스스쾃,smith squat'],
+    ['hack_squat', '핵스쿼트', '하체', 'w', 0, 'ql1 qm1 qr.65 gx.55 ad.45 cs.2', '핵스쿼트머신,핵스쾃,헥스쿼트,헥스쾃,핵스쿼드,브이스쿼트,브이스쿼트머신,v스쿼트,펜듈럼스쿼트,파워스쿼트,리버스핵스쿼트,hack squat'],
+    ['goblet_squat', '고블릿 스쿼트', '하체', 'w', 0, 'ql1 qm1 qr.6 gx.65 ad.55 au.25 er.25 gm.25', '고블렛스쿼트,고블릿,고블렛,고블린스쿼트,덤벨스쿼트,케틀벨스쿼트,덤벨고블릿스쿼트,goblet squat'],
+    ['sumo_squat', '스모 스쿼트', '하체', 'w', 0, 'ad1 gx.85 ql.8 qm.85 qr.4 gm.35 hs.3 er.25', '와이드스쿼트,와이드스탠스스쿼트,스모스쾃,와이드스쾃,덤벨스모스쿼트,케틀벨스모스쿼트,바벨와이드스쿼트,플리에스쿼트,수모스쿼트,sumo squat'],
+    ['belt_squat', '벨트 스쿼트', '하체', 'w', 0, 'ql1 qm1 qr.55 gx.7 ad.5 gm.25 hs.2 cs.2', '벨트스쾃,벨트스쿼트머신,벨트스쿼드,belt squat'],
+    ['sissy_squat', '시시 스쿼트', '하체', 'b', .75, 'qr1 ql.9 qm.9 al.15', '시시스쾃,시시스쿼트머신,씨씨스쿼트,시시스쿼드,씨시스쿼트,sissy squat'],
+    ['bodyweight_squat', '맨몸 스쿼트', '하체', 'b', .65, 'ql1 qm1 qr.5 gx.6 ad.4 hs.2 gm.25 cs.2', '맨몸스쾃,에어스쿼트,점프스쿼트,air squat'],
+    ['leg_press', '레그프레스', '하체', 'w', 0, 'ql1 qm1 qr.5 gx.65 ad.5 hs.25 cs.15', '래그프레스,레그프레스머신,레그푸레스,레그프레쓰,레프,파워레그프레스,시티드레그프레스,45도레그프레스,수평레그프레스,핵프레스,leg press'],
+    ['one_leg_press', '원레그 프레스', '하체', 'w', 0, 'ql1 qm1 qr.5 gx.7 ad.5 gm.35 hs.25 cs.15', '원레그레그프레스,싱글레그프레스,싱글레그레그프레스,한발레그프레스,한다리레그프레스,외발레그프레스,single leg press'],
+    ['leg_extension', '레그 익스텐션', '하체', 'w', 0, 'qr1 ql.95 qm.95', '레익,레그익스텐션머신,레그익스,레그익스텐,레그익스텐전,레그엑스텐션,레그익스탠션,래그익스텐션,래그익스탠션,leg extension'],
+    ['leg_curl', '레그컬', '하체', 'w', 0, 'hs1 cg.35 gx.1', '라잉레그컬,레그컬머신,래그컬,레그칼,레그걸,스탠딩레그컬,햄스트링컬,프론레그컬,라잉레그컬머신,leg curl'],
+    ['seated_leg_curl', '시티드 레그컬', '하체', 'w', 0, 'hs1 cg.3', '시티드레그컬머신,씨티드레그컬,시티드래그컬,시티드레그칼,시티드레그걸,시티드햄스트링컬,앉아서하는레그컬,seated leg curl'],
+    ['rdl', '루마니안 데드리프트', '하체', 'w', 0, 'hs1 gx.85 er.65 ad.4 ff.4 ll.2 tu.2 tm.2', '루마니안데드,루마니안,루데리,루데,알디엘,루마니안대드리프트,루마니아데드리프트,루마니아데드,로마니안데드리프트,로마니안데드,덤벨루마니안데드리프트,덤벨루마니안데드,덤벨데드리프트,덤벨데드,스미스루마니안데드리프트,rdl,romanian deadlift'],
+    ['stiff_leg_deadlift', '스티프 레그 데드리프트', '하체', 'w', 0, 'hs1 er.75 gx.7 ad.3 ff.4 tu.2', '스티프레그데드,스티프데드,스티프데드리프트,스티프,스티프레그드데드리프트,스티프레그드,덤벨스티프데드리프트,stiff leg deadlift'],
+    ['single_leg_rdl', '원레그 데드리프트', '하체', 'w', 0, 'hs1 gx.9 gm.65 er.45 ad.35 ff.3', '원레그데드,싱글레그데드리프트,싱글레그데드,원레그루마니안데드리프트,원레그루마니안,싱글레그루마니안데드리프트,한발데드리프트,한다리데드리프트,외발데드리프트,single leg deadlift'],
+    ['bulgarian_split_squat', '불가리안 스플릿 스쿼트', '하체', 'w', 0, 'ql1 qm1 gx.85 qr.5 gm.6 ad.5 hs.3 cs.2', '불가리안,불스스,불가리안스쿼트,불가리안스플릿,불가리안스플릿스쾃,스플릿스쿼트,덤벨불가리안스플릿스쿼트,덤벨스플릿스쿼트,스미스불가리안스플릿스쿼트,스미스스플릿스쿼트,bulgarian split squat'],
+    ['lunge', '런지', '하체', 'w', 0, 'ql.95 qm.95 gx1 qr.5 gm.55 ad.5 hs.35 cs.25', '덤벨런지,바벨런지,워킹런지,덤벨워킹런지,리버스런지,스미스런지,포워드런지,사이드런지,백런지,런찌,lunge,lunges'],
+    ['bodyweight_lunge', '맨몸 런지', '하체', 'b', .65, 'ql.95 qm.95 gx1 qr.45 gm.55 ad.45 hs.3 cs.25', '맨몸워킹런지,점프런지'],
+    ['step_up', '스텝업', '하체', 'w', 0, 'gx1 ql.9 qm.9 qr.4 gm.55 hs.3 cs.3', '덤벨스텝업,박스스텝업,스탭업,step up'],
+    ['adduction', '힙 어덕션', '하체', 'w', 0, 'ad1', '이너타이,이너타이머신,어덕션,어덕션머신,힙어덕션머신,이너싸이,내전근머신,안쪽허벅지머신,hip adduction'],
+    ['standing_calf_raise', '카프레이즈', '하체', 'w', 0, 'cg1 cs.6', '스탠딩카프레이즈,카프,카프레이즈머신,스미스카프레이즈,덤벨카프레이즈,종아리레이즈,까프레이즈,카프레이스,카푸레이즈,동키카프레이즈,calf raise'],
+    ['seated_calf_raise', '시티드 카프레이즈', '하체', 'w', 0, 'cs1 cg.35', '시티드카프,시티드카프머신,씨티드카프레이즈,시티드카프레이즈머신,seated calf raise'],
+    ['leg_press_calf_raise', '레그프레스 카프레이즈', '하체', 'w', 0, 'cg1 cs.5', '레그프레스카프,레그프레스종아리,카프프레스,카프프레스머신,레그프레스까프레이즈,leg press calf raise,calf press'],
+    ['nordic_curl', '노르딕 컬', '하체', 'b', .6, 'hs1 cg.3 gx.2 er.2', '노르딕햄스트링컬,노르딕햄컬,노르딕,nordic curl'],
+    ['glute_ham_raise', '글루트 햄 레이즈', '하체', 'b', .6, 'hs1 gx.6 er.4 cg.35', '글루트햄,글룻햄레이즈,글루트햄머신,지에이치알,지에이치디,ghr,ghd,glute ham raise'],
+    ['wall_sit', '월싯', '하체', 't', 0, 'ql1 qm1 qr.6 gx.35 ad.3', '벽스쿼트,월시트,투명의자,wall sit'],
     // ── 엉덩이
-    ['hip_thrust', '힙쓰러스트', '엉덩이', 'w', 0, 'gx1 hs.4 gm.35 ad.3 ql.25 qm.25 er.2', '힙쓰러스트머신,힙스러스트,힙쓰러스터,힙스러스터,힙쓰,바벨힙쓰러스트,바벨힙스러스트,스미스힙쓰러스트,힙드러스트,힙트러스트,힙쓰러스,힙스러스,hip thrust,글루트드라이브,힙쓰러스트드라이브'],
-    ['one_leg_hip_thrust', '원레그 힙쓰러스트', '엉덩이', 'w', 0, 'gx1 gm.6 hs.45 ql.25 qm.25 ad.2', '싱글레그힙쓰러스트,원레그힙스러스트,싱글레그힙스러스트,한발힙쓰러스트,한다리힙쓰러스트,single leg hip thrust'],
-    ['curtsy_lunge', '커트시 런지', '엉덩이', 'w', 0, 'gx1 gm.85 ql.75 qm.75 ad.55 qr.35 hs.3', '커트시,커시런지,커치런지,커티시런지,커트시런찌,덤벨커트시런지,스미스커트시런지,크로스런지,curtsy lunge'],
-    ['glute_bridge', '글루트 브릿지', '엉덩이', 'b', .5, 'gx1 hs.45 gm.3 er.2 ad.2', '브릿지,힙브릿지,글룻브릿지,글루트브리지,힙브리지,브리지,바벨글루트브릿지,싱글레그브릿지,glute bridge'],
-    ['cable_kickback', '글루트 킥백', '엉덩이', 'w', 0, 'gx1 gm.45 hs.3', '글룻킥백,케이블킥백,힙킥백,케이블힙킥백,케이블글루트킥백,킥백머신,힙익스텐션,힙익스텐션머신,글루트킥백머신,글루트머신,몬스터글루트,몬스터글룻,덩키킥,동키킥,힙킥,glute kickback'],
-    ['abduction', '힙 어브덕션', '엉덩이', 'w', 0, 'gm1 gx.45', '아웃타이,아웃타이머신,어브덕션,어브덕션머신,힙어브덕션머신,힙어브덕션케이블,아웃싸이,힙아웃,사이드레그레이즈,중둔근머신,케이블어브덕션,밴드어브덕션,클램쉘,hip abduction'],
-    ['cable_pull_through', '케이블 풀스루', '엉덩이', 'w', 0, 'gx1 hs.65 er.35 ad.25', '풀스루,케이블풀쓰루,풀쓰루,pull through'],
-    ['kettlebell_swing', '케틀벨 스윙', '엉덩이', 'w', 0, 'gx1 hs.75 er.6 ff.35 df.2 au.2 tu.2', '케틀벨,스윙,케틀벨스윙스,캐틀벨스윙,덤벨스윙,kettlebell swing'],
+    ['hip_thrust', '힙쓰러스트', '둔근', 'w', 0, 'gx1 hs.4 gm.35 ad.3 ql.25 qm.25 er.2', '힙쓰러스트머신,힙스러스트,힙쓰러스터,힙스러스터,힙쓰,바벨힙쓰러스트,바벨힙스러스트,스미스힙쓰러스트,힙드러스트,힙트러스트,힙쓰러스,힙스러스,hip thrust,글루트드라이브,힙쓰러스트드라이브'],
+    ['one_leg_hip_thrust', '원레그 힙쓰러스트', '둔근', 'w', 0, 'gx1 gm.6 hs.45 ql.25 qm.25 ad.2', '싱글레그힙쓰러스트,원레그힙스러스트,싱글레그힙스러스트,한발힙쓰러스트,한다리힙쓰러스트,single leg hip thrust'],
+    ['curtsy_lunge', '커트시 런지', '둔근', 'w', 0, 'gx1 gm.85 ql.75 qm.75 ad.55 qr.35 hs.3', '커트시,커시런지,커치런지,커티시런지,커트시런찌,덤벨커트시런지,스미스커트시런지,크로스런지,curtsy lunge'],
+    ['glute_bridge', '글루트 브릿지', '둔근', 'b', .5, 'gx1 hs.45 gm.3 er.2 ad.2', '브릿지,힙브릿지,글룻브릿지,글루트브리지,힙브리지,브리지,바벨글루트브릿지,싱글레그브릿지,glute bridge'],
+    ['cable_kickback', '글루트 킥백', '둔근', 'w', 0, 'gx1 gm.45 hs.3', '글룻킥백,케이블킥백,힙킥백,케이블힙킥백,케이블글루트킥백,킥백머신,힙익스텐션,힙익스텐션머신,글루트킥백머신,글루트머신,몬스터글루트,몬스터글룻,덩키킥,동키킥,힙킥,glute kickback'],
+    ['abduction', '힙 어브덕션', '둔근', 'w', 0, 'gm1 gx.45', '아웃타이,아웃타이머신,어브덕션,어브덕션머신,힙어브덕션머신,힙어브덕션케이블,아웃싸이,힙아웃,사이드레그레이즈,중둔근머신,케이블어브덕션,밴드어브덕션,클램쉘,hip abduction'],
+    ['cable_pull_through', '케이블 풀스루', '둔근', 'w', 0, 'gx1 hs.65 er.35 ad.25', '풀스루,케이블풀쓰루,풀쓰루,pull through'],
+    ['kettlebell_swing', '케틀벨 스윙', '둔근', 'w', 0, 'gx1 hs.75 er.6 ff.35 df.2 au.2 tu.2', '케틀벨,스윙,케틀벨스윙스,캐틀벨스윙,덤벨스윙,kettlebell swing'],
     // ── 코어
-    ['crunch', '크런치', '코어', 'b', .3, 'au1 al.4 ob.25', '복근크런치,크런취,바이시클크런치,바이시클,복근운동,크런치운동,crunch'],
-    ['cable_crunch', '케이블 크런치', '코어', 'w', 0, 'au1 al.5 ob.3', '케이블복근,크런치머신,머신크런치,복근머신,복부머신,앱도미널머신,애브도미널크런치,cable crunch'],
-    ['situp', '윗몸일으키기', '코어', 'b', .4, 'au1 al.6 ob.3 qr.3', '싯업,윗몸 일으키기,윗몸,싵업,씻업,윗몸일으끼기,디클라인싯업,디클라인크런치,sit up,situp,sit-up'],
-    ['leg_raise', '레그레이즈', '코어', 'b', .35, 'al1 au.5 qr.4 ob.25', '래그레이즈,레그레이스,라잉레그레이즈,누워서다리들기,리버스크런치,브이업,레그래이즈,leg raise'],
-    ['dragon_flag', '드래곤 플래그', '코어', 'b', .6, 'al1 au.95 ob.45 lu.25 ll.25 qr.3', '드래곤플래그,드래곤플레그,드래곤,드래건플래그,용깃발,dragon flag'],
-    ['hanging_leg_raise', '행잉 레그레이즈', '코어', 'b', .4, 'al1 au.6 qr.45 ob.35 ff.35', '행레레,행잉레그레이스,행잉니레이즈,행잉래그레이즈,행잉레이즈,니레이즈,캡틴체어,토즈투바,토투바,행깅레그레이즈,hanging leg raise'],
-    ['plank', '플랭크', '코어', 't', 0, 'au1 al.9 ob.6 er.25 df.2 gx.2', '플랭크운동,풀랭크,플랑크,프랭크,프랑크,플랜크,플렝크,플랭킹,엘보우플랭크,하이플랭크,plank'],
-    ['side_plank', '사이드 플랭크', '코어', 't', 0, 'ob1 gm.5 al.4 au.35 er.2', '사이드플랑크,옆플랭크,사이드플랜크,side plank'],
-    ['hollow_hold', '할로우 홀드', '코어', 't', 0, 'al1 au.95 ob.4 qr.3', '할로우바디,할로우바디홀드,할로우,hollow hold'],
+    ['crunch', '크런치', '복근', 'b', .3, 'au1 al.4 ob.25', '복근크런치,크런취,바이시클크런치,바이시클,복근운동,크런치운동,crunch'],
+    ['cable_crunch', '케이블 크런치', '복근', 'w', 0, 'au1 al.5 ob.3', '케이블복근,크런치머신,머신크런치,복근머신,복부머신,앱도미널머신,애브도미널크런치,cable crunch'],
+    ['situp', '윗몸일으키기', '복근', 'b', .4, 'au1 al.6 ob.3 qr.3', '싯업,윗몸 일으키기,윗몸,싵업,씻업,윗몸일으끼기,디클라인싯업,디클라인크런치,sit up,situp,sit-up'],
+    ['leg_raise', '레그레이즈', '복근', 'b', .35, 'al1 au.5 qr.4 ob.25', '래그레이즈,레그레이스,라잉레그레이즈,누워서다리들기,리버스크런치,브이업,레그래이즈,leg raise'],
+    ['dragon_flag', '드래곤 플래그', '복근', 'b', .6, 'al1 au.95 ob.45 lu.25 ll.25 qr.3', '드래곤플래그,드래곤플레그,드래곤,드래건플래그,용깃발,dragon flag'],
+    ['hanging_leg_raise', '행잉 레그레이즈', '복근', 'b', .4, 'al1 au.6 qr.45 ob.35 ff.35', '행레레,행잉레그레이스,행잉니레이즈,행잉래그레이즈,행잉레이즈,니레이즈,캡틴체어,토즈투바,토투바,행깅레그레이즈,hanging leg raise'],
+    ['plank', '플랭크', '복근', 't', 0, 'au1 al.9 ob.6 er.25 df.2 gx.2', '플랭크운동,풀랭크,플랑크,프랭크,프랑크,플랜크,플렝크,플랭킹,엘보우플랭크,하이플랭크,plank'],
+    ['side_plank', '사이드 플랭크', '복근', 't', 0, 'ob1 gm.5 al.4 au.35 er.2', '사이드플랑크,옆플랭크,사이드플랜크,side plank'],
+    ['hollow_hold', '할로우 홀드', '복근', 't', 0, 'al1 au.95 ob.4 qr.3', '할로우바디,할로우바디홀드,할로우,hollow hold'],
     ['dead_hang', '데드행', '등', 't', 0, 'ff1 lu.35 ll.3 rc.3', '행잉,철봉매달리기,매달리기,dead hang'],
-    ['russian_twist', '러시안 트위스트', '코어', 'b', .25, 'ob1 au.5 al.5', '러시안트위스,트위스트,러시안트위스터,russian twist'],
-    ['side_bend', '사이드 밴드', '코어', 'w', 0, 'ob1 er.35 ff.2', '사이드벤드,덤벨사이드밴드,덤벨사이드벤드,덤벨사이드밴딩,사이드벤딩,side bend'],
-    ['wood_chop', '우드찹', '코어', 'w', 0, 'ob1 au.4 al.35 df.2', '케이블우드찹,우드촙,케이블우드촙,케이블트위스트,토르소로테이션,로터리토르소,토르소머신,wood chop'],
-    ['ab_rollout', 'AB 롤아웃', '코어', 'b', .5, 'au1 al.9 ob.4 ll.35 to.2 er.2', '에이비롤아웃,에이비롤러,에이비휠,ab슬라이드,ab휠,ab롤러,복근롤러,롤아웃,앱휠,앱롤러,휠롤아웃,에이비슬라이드,ab rollout,ab wheel'],
-    ['dead_bug', '데드버그', '코어', 'b', .2, 'al1 au.7 ob.4 qr.2', '대드버그,데드벅,dead bug'],
-    ['mountain_climber', '마운틴클라이머', '코어', 't', 0, 'al1 au.7 ob.5 qr.5 df.3 cs.2', '마운틴클라이밍,마운틴,mountain climber'],
+    ['russian_twist', '러시안 트위스트', '복근', 'b', .25, 'ob1 au.5 al.5', '러시안트위스,트위스트,러시안트위스터,russian twist'],
+    ['side_bend', '사이드 밴드', '복근', 'w', 0, 'ob1 er.35 ff.2', '사이드벤드,덤벨사이드밴드,덤벨사이드벤드,덤벨사이드밴딩,사이드벤딩,side bend'],
+    ['wood_chop', '우드찹', '복근', 'w', 0, 'ob1 au.4 al.35 df.2', '케이블우드찹,우드촙,케이블우드촙,케이블트위스트,토르소로테이션,로터리토르소,토르소머신,wood chop'],
+    ['ab_rollout', 'AB 롤아웃', '복근', 'b', .5, 'au1 al.9 ob.4 ll.35 to.2 er.2', '에이비롤아웃,에이비롤러,에이비휠,ab슬라이드,ab휠,ab롤러,복근롤러,롤아웃,앱휠,앱롤러,휠롤아웃,에이비슬라이드,ab rollout,ab wheel'],
+    ['dead_bug', '데드버그', '복근', 'b', .2, 'al1 au.7 ob.4 qr.2', '대드버그,데드벅,dead bug'],
+    ['mountain_climber', '마운틴클라이머', '복근', 't', 0, 'al1 au.7 ob.5 qr.5 df.3 cs.2', '마운틴클라이밍,마운틴,mountain climber'],
     // ── 전신·역도
     ['power_clean', '파워클린', '등', 'w', 0, 'tu1 gx.85 er.8 ql.7 qm.7 hs.6 tm.5 df.4 ds.35 cg.4 ff.45 qr.35', '클린,행클린,행파워클린,클린앤저크,클린앤져크,power clean,clean'],
     ['snatch', '스내치', '등', 'w', 0, 'tu1 gx.85 er.8 ql.7 qm.7 hs.6 ds.6 df.5 tm.5 rc.4 cg.4 ff.4', '파워스내치,스내취,덤벨스내치,케틀벨스내치,snatch'],
-    ['thruster', '쓰러스터', '다리', 'w', 0, 'ql1 qm1 gx.75 df.8 ds.5 ta.5 to.4 qr.5 er.35 au.25', '스러스터,바벨쓰러스터,덤벨쓰러스터,thruster'],
-    ['burpee', '버피', '코어', 'b', .64, 'ql.6 qm.6 cm.5 gx.45 df.4 ta.4 au.5 al.5 cg.35 qr.35', '버피테스트,버핏테스트,버핏,버피점프,burpee,burpees'],
+    ['thruster', '쓰러스터', '하체', 'w', 0, 'ql1 qm1 gx.75 df.8 ds.5 ta.5 to.4 qr.5 er.35 au.25', '스러스터,바벨쓰러스터,덤벨쓰러스터,thruster'],
+    ['burpee', '버피', '복근', 'b', .64, 'ql.6 qm.6 cm.5 gx.45 df.4 ta.4 au.5 al.5 cg.35 qr.35', '버피테스트,버핏테스트,버핏,버피점프,burpee,burpees'],
     // ── 유산소
     ['running', '러닝', '유산소', 't', 0, 'cg.3 cs.3 ql.2 qm.2 qr.2 hs.25 gx.2 gm.15', '런닝,러닝머신,런닝머신,트레드밀,달리기,조깅,뛰기,유산소,런닝머쉰,러닝머쉰,인터벌러닝,인터벌,러링,런링,running,treadmill,run'],
     ['walking', '걷기', '유산소', 't', 0, 'cs.25 cg.2 gx.15 gm.1 hs.1', '워킹,빠르게걷기,산책,파워워킹,walking,walk'],
@@ -234,7 +240,7 @@
       o.muscles = e.muscles || {};
       o.type = e.type || 'weight';
       o.bw = +e.bw || 0;
-      o.group = e.group || '';
+      o.group = groupName(e.group || '');
       return o;
     });
     version++; map = null;
@@ -250,7 +256,7 @@
   }
 
   var api = {
-    MUSCLES: MUSCLES, GROUPS: GROUPS, EXERCISES: EXERCISES, byId: byId, setCustom: setCustom, all: all,
+    MUSCLES: MUSCLES, GROUPS: GROUPS, EXERCISES: EXERCISES, byId: byId, setCustom: setCustom, all: all, groupName: groupName, storedGroup: storedGroup, routineName: routineName,
     version: function () { return version; }
   };
   root.GymData = api;
