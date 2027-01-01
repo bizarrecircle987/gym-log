@@ -56,6 +56,7 @@ function make(all, o) {
   function weekly(id, k, p) {
     const m = days(id), W = {}; for (const d in m) if (m[d][k] > 0) { const w = wk(+d); W[w] = k === 'vol' ? (W[w] || 0) + m[d].vol : Math.max(W[w] || 0, m[d].kg); }
     const f = wk(first) + ((first + 4) % 7 > 1 ? 1 : 0), ever = Object.keys(W).map(Number).sort((a, b) => a - b), t = ever.filter(w => w >= f && w <= p.b), open = p.b === wk(now + 1) - 1 && W[p.b + 1]; // 첫 주가 화요일 뒤에 시작됐으면 반쪽이라 빼요
+    const only = ever.filter(w => w <= p.b).pop(); if (!t.length && only != null && p.b + 1 - only > 3) return open ? { kind: 'again', pts: [{ x: sun(p.b), v: open }] } : { kind: 'rest', pts: [], out: only < p.a }; // 반쪽 첫 주뿐이고 오래됐으면 시작이 아니라 쉬는 중
     if (!t.length) return open || ever.some(w => w <= p.b) ? { kind: 'start', pts: [{ x: sun(p.b), v: open || W[ever[0]] }] } : { kind: 'none', pts: [] };
     const typ = mid(t.slice(1).map((w, i) => w - t[i])) || 1, gap = n => n > 3 && n > 2.5 * typ, L = [[t[0]]]; let rare = false; t.slice(1).forEach((w, i) => gap(w - t[i]) ? L.push([w]) : L[L.length - 1].push(w)); // 3주 넘게 비면 쉰 것
     const last = t[t.length - 1], rest = gap(p.b + 1 - last), pts = [];

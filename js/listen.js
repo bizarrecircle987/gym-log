@@ -380,7 +380,21 @@
   // 이미 끝낸 운동을 말한 것인지 ('했어', '끝냈어', '방금 … 했다'). 아니면 할 운동으로 넣어요
   var DID = /(?:했(?:어|다|음|습니다|네|지|고|는데|거든|더니)|끝냈|끝났|끝\s*$|마쳤|완료|성공|들었(?:어|다|음|습|고|네)|쳤(?:어|다|음|습|고)|탔|뛰었|뛰고\s?왔|걸었|버텼)/;
   // ───────────────────────── 본체
-  function understand(text, o) {
+  /* '내일 벤치 60 10개 5세트', '내일 가슴 루틴': 맨 앞에서 앞날을 말했을 때만. 날짜가 더 나오거나 했다는 말이면 예전처럼 확실하지 않은 것으로 둬요 */
+  var SOON = /^(내일\s?모레|모레|내일|글피|(?:다음|담)\s?주\s?([월화수목금토일])요일)(?:에는|에|은|는|의)?\s+(.+)$/, DAYS = /(?:^|\s)(?:오늘|어제|그저께|그제|엊그제|내일|모레|글피|[월화수목금토일]요일|(?:지난|이번|다음)\s?주)/;
+  var WILL = /\s*(?:할\s?(?:거야|거예요|거에요|거임|거|게요?|래요?|예정이?야?)|하자|해야지|하려고)\s*[.!]*$/, RTN = /^(.{1,24}?)\s*(루틴|하는\s?날)(?:\s*(?:을|를|으로|로|이야|이에요))?(?:\s*(?:좀\s*)?(?:넣어|불러\s?와|불러|추가해?|해|잡아)\s*(?:줘|줘요|주세요|놔)?)?\s*[.!]*$/;
+  function soon(text, o) {
+    var said = clean(text), back = /^(.+?)\s+(내일\s?모레|모레|내일|글피)(?:에)?[.!]*$/.exec(said), m = o.today && !o.open && SOON.exec(back ? back[2] + ' ' + back[1] : said); if (!m) return null; var w = m[1], rest = m[3].replace(/^(?:아침|점심|저녁|밤|새벽|오전|오후)(?:에는|에|은)?\s+/, '').replace(/^할\s?(?:운동|거)(?:은|는)?\s+/, ''), last = rest.replace(WILL, '').trim(), t = o.today.split('-').map(Number), wd = new Date(Date.UTC(t[0], t[1] - 1, t[2])).getUTCDay();
+    if (!last || DAYS.test(last) || DID.test(rest)) return null;
+    var n = m[2] ? 7 - (wd + 6) % 7 + ('일월화수목금토'.indexOf(m[2]) + 6) % 7 : /모레/.test(w) ? 2 : w === '글피' ? 3 : 1, date = new Date(Date.UTC(t[0], t[1] - 1, t[2] + n)).toISOString().slice(0, 10);
+    var q = RTN.exec(last); if (q && !/\d|[,，]|kg|킬로|세트|회/.test(q[1])) return { tidy: [], command: 'routine', name: q[2] === '루틴' ? q[1] : q[1] + ' 하는 날', date: date, unused: '', hold: null, filled: [], picked: 0, state: 'command', ask: null, askText: '', did: false, base: clean(text) };
+    var alt = (o.alternatives || []).map(function (a) { var x = SOON.exec(clean(a)); return x && x[1] === w ? x[3].replace(WILL, '') : ''; }).filter(Boolean), r = hear1(last, Object.assign({}, o, { alternatives: alt }));
+    if (r.command && r.command !== 'routine') { if (r.bare) return r; r.command = null; r.state = 'lost'; r.tidy = []; r.unused = clean(text); return r; } // '내일 … 지워줘'가 오늘 기록을 지우지 않게
+    if (!r.tidy.length || r.tidy.some(function (i) { return i.dateSaid; })) return o.partial && !r.tidy.length ? r : null;
+    r.tidy.forEach(function (i) { i.date = date; i.dateSaid = true; }); return r;
+  }
+  function understand(text, o) { o = o || {}; return soon(text, o) || hear1(text, o); }
+  function hear1(text, o) {
     o = o || {};
     var list = [text].concat(o.alternatives || []), seen = {}, best = null, res = { tidy: [], command: null, unused: '', hold: null, filled: [], picked: 0, state: 'empty', ask: null, askText: '' };
     if (o.open && clean(text)) {
