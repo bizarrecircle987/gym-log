@@ -398,6 +398,41 @@ const tidyRest = () => { if (RT.view() && !hasToday()) RT.stop(); }; // 오늘�
 const lately = (min = 30) => { const t = today(); return S.sets.some(s => s.date === t && Date.now() - s.ts < min * 6e4); }; // 마지막 세트를 한 지 얼마 안 됐나
 
 // ── 기록 화면
+/* 운동의 차례는 새로 적어 두는 것이 없어요. 오늘 = gym.plan의 items 차례(한 것도 자리가 생겨요), 기록끼리는 늘 그랬듯 ts 차례. 그래서 지난 날, 백업, 다른 기기, 옛 버전이 모두 같은 차례로 읽어요 */
+let reseat = false, lineup = null; // reseat: 이번에 그릴 때는 보이던 차례를 지키지 않아요. lineup: 그리는 도중의 새 차례
+function settle(p, order) { // 오늘의 모든 운동에 자리를 주고 이 차례로. 세트와 원판은 그대로
+  seat(p, S.sets.filter(s => s.date === p.date).map(s => s.ex)); const at = i => { const k = order.indexOf(i.ex); return k < 0 ? 1e3 : k; };
+  p.items = p.items.map((i, n) => [at(i), n, i]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(([, , { ts, ...i }]) => i); return p;
+}
+function retime(d, order) { // 그날 기록의 ts를 모아 새 차례대로 다시 나눠 줘요. 한 운동 안의 차례는 그대로. 벌써 그 차례면 아무것도 안 바꿔요
+  const g = byEx(S.sets.filter(s => s.date === d)), now = [...g.keys()], want = [...order.filter(x => g.has(x)), ...now.filter(x => !order.includes(x))]; if (now.join() === want.join()) return false;
+  const t = [...g.values()].flat().map(s => s.ts).sort((x, y) => x - y); for (let i = 1; i < t.length; i++) t[i] = Math.max(t[i], t[i - 1] + 1);
+  want.flatMap(x => g.get(x)).forEach((s, i) => { if (s.ts !== t[i]) Object.assign(s, { ts: t[i], u: Math.max(Date.now(), s.u + 1) }); }); return true;
+}
+const QUICK = { T: 170, q: t => 1 - (1 - Math.min(1, t / 170)) ** 3, late: () => 1, bar: () => 1, hold: 0 };
+function reorder(order, ex) { // 끌어 놓은 뒤. 재던 쉬는 시간, 크게 열린 운동, 저장한 루틴은 그대로
+  if (born !== today()) return rollover(); if (!demo) pull(); const t = today(), l = order.map(x => [x, ghosts.get(x)]);
+  if (day === t) setPlan(settle(getPlan() || { date: t, name: '', items: [] }, order)); const moved = retime(day, order);
+  if (day !== t) { const g = byEx(S.sets.filter(s => s.date === day)); let at = Math.max(0, ...S.sets.filter(s => s.date === day).map(s => s.ts)) + 1; for (const [x, o] of l.reverse()) if (g.has(x)) at = g.get(x)[0].ts; else if (o) o.ts = at -= .01; } // 맨 봉은 다음 운동 바로 앞에
+  else if (folded(t)) { const k = bigOf(t), todo = openSlots(getPlan()); if (todo.length && !(todo.some(o => o.ex === k) && S.sets.some(s => s.date === t && s.ex === k))) setBig(order.find(x => todo.some(o => o.ex === x)) || todo[0].ex, t, true); } // 접어 두었으면 차례는 위에서부터. 하던 운동은 마저
+  reseat = true; scene = calm() ? null : was => SN.flip(was, QUICK); openAt = performance.now(); moved ? changed() : render(); scene = null;
+  const el = rowEl(ex); if (el) { el.classList.add('landed'); setTimeout(() => el.classList.remove('landed'), 200); }
+}
+/* 다른 운동으로: 안 한 세트만 그 자리에서 새 운동의 것이 돼요. 횟수와 세트 수는 그대로, 무게는 새 운동의 지난번. 한 세트는 원래 운동에 남고, 새 운동은 바로 밑에 */
+function swapEx(ex, to) {
+  rollover(); const t = today(), e = D.byId(to), p = getPlan(); if (!e || to === ex || !p || day !== t) return; const order = $$('#day .ex').map(x => x.dataset.ex), its = () => p.items.filter(i => i.ex === ex); settle(p, order);
+  const isDone = x => done(x) || isMirror(x), bare = its().find(i => i.last)?.last, left = its().flatMap(i => i.sets.filter(x => !isDone(x))); if (!left.length && !bare) return;
+  const ref = firstSets(to), fit = (x, n) => { const r = ref[Math.min(n, ref.length - 1)], timed = r.sec != null; return { kg: r.kg || 0, reps: timed ? null : x.reps ?? r.reps ?? 10, sec: timed ? x.sec ?? r.sec : null }; };
+  const sets = left.map((x, n) => ({ ...x, ...fit(x, n), id: null })), have = p.items.findLast(i => i.ex === to), was = bigOf(t) === ex, f = folded(t);
+  its().forEach(i => { i.sets = i.sets.filter(isDone); delete i.last; }); const at = p.items.findLastIndex(i => i.ex === ex);
+  if (have) { have.sets.push(...sets); if (have.sets.length) delete have.last; } else p.items.splice(at + 1, 0, sets.length ? { ex: to, sets } : { ex: to, sets, last: fit(bare, 0) });
+  p.items = p.items.filter(i => i.sets.length || i.last); if (was) { clearTimeout(hopT); setBig(to, t, f); } setPlan(p); buzz(14); reseat = true; openAt = performance.now(); render();
+}
+function swapSheet(ex) {
+  const seen = {}; S.sets.forEach(s => { seen[s.ex] = 1; }); const have = $$('#day .ex').map(x => x.dataset.ex), kgs = id => { const s = lastOf(id)?.pop(), e = D.byId(id); return !s ? '' : s.kg ? `${sayKg(e, s)}${kgName(e, s)}kg` : setText(s); };
+  const d = sheet('다른 운동으로', `<div class="plist swp">${window.GymSwap.near(ex, have, seen).map(id => `<div class="pr"><button data-ex="${esc(id)}">${thumb(id)}<b>${esc(exName(id))}</b><span>${esc(kgs(id))}</span></button></div>`).join('')}</div><button class="go" id="sw-all"><span>모든 운동</span>${I.cv}</button>`, '', { cls: 'tall' });
+  d.querySelector('.plist').onclick = e => { const b = e.target.closest('[data-ex]'); if (b) { d.close(); swapEx(ex, b.dataset.ex); } }; d.querySelector('#sw-all').onclick = () => { d.close(); picker('다른 운동으로', id => swapEx(ex, id)); };
+}
 let day = today(), tab = 'log', born = today();
 const byEx = list => { const m = new Map(); [...list].sort((a, b) => a.ts - b.ts).forEach(s => m.has(s.ex) ? m.get(s.ex).push(s) : m.set(s.ex, [s])); return m; };
 const EG = ['벤치프레스 60kg 10회 3세트', '턱걸이 10회 8회 6회', '플랭크 1분 3세트'];
@@ -602,11 +637,11 @@ function exHtml(ex, ss, todo, last, isBig, n, nx) { // ss: 한 세트, todo: 아
       : `<button class="st off${next && q.o === next ? ' next' : ''}${p.thin ? ' thin' : ''}" data-slot="${q.o.a},${q.o.b}" data-i="${p.i}" data-key="${q.key}" style="${plateVars(p)}" aria-label="${p.i + 1}세트, ${sayKg(e, q.x)}${esc(setText({ ...q.x, ex }))} 예정. 누르면 한 걸로 적어요">${c}</button>`;
   }).join('')}<i class="cup"></i></div><div class="wl">${labelHtml(b)}</div></div>`).join('')}<button class="fold" data-fold="${esc(ex)}" aria-expanded="true" aria-label="${esc(name)}, 한 줄로 접기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button></section>`;
 }
-/* 다음 세트: 큰 운동의 것. 그 운동이 끝났으면 화면 차례로 그다음 안 끝난 운동의 첫 세트 */
+/* 다음 세트: 큰 운동의 것. 그 운동이 끝났으면 화면 차례로 위에서부터 처음 안 끝난 운동의 첫 세트 */
 function nextSlot() {
   const todo = openSlots(getPlan()), t = today(), k = bigOf(t), o = k && todo.find(o => o.ex === k); if (o || !todo.length) return o || null;
-  const l = S.sets.filter(s => s.date === t).sort((a, b) => a.ts - b.ts).pop(), m = l && todo.find(o => o.ex === l.ex); if (m) return m;
-  const ord = tab === 'log' && day === t && $('#day .ex') ? $$('#day .ex').map(x => x.dataset.ex) : [...new Set(getPlan().items.map(i => i.ex))], at = ord.indexOf(k), far = o => { const i = ord.indexOf(o.ex); return i < 0 ? 1e3 : (i - at - 1 + ord.length) % ord.length; };
+  const l = S.sets.filter(s => s.date === t).sort((a, b) => a.ts - b.ts).pop(), m = !k && l && todo.find(o => o.ex === l.ex); if (m) return m;
+  const ord = lineup || (tab === 'log' && day === t && $('#day .ex') ? $$('#day .ex').map(x => x.dataset.ex) : [...new Set(getPlan().items.map(i => i.ex))]), far = o => { const i = ord.indexOf(o.ex); return i < 0 ? 1e3 : i; };
   return todo.reduce((a, o) => far(o) < far(a) ? o : a);
 }
 let scene = null; // 다음 그리기 뒤에 보여 줄 움직임 (운동 지우기)
@@ -614,7 +649,7 @@ let sweep = false; // 다음 운동으로 넘어가며 줄이 바뀔 때: 다 �
 let dayFresh = true; // 날짜·화면을 새로 열 때만 안내 줄을 넣고 빼요. 누르는 도중에 화면이 밀리지 않게
 function renderDay(moved, play = scene) { // moved: 다시 그린 뒤, 움직이기 전에 화면 자리를 맞추는 일. play: 늘 하던 움직임 대신
   if (bars.wait()) return; // 손짓하는 동안에는 미뤄요
-  const fresh = dayFresh || !$('#day .ex'), tidy = sweep; scene = null; sweep = false; const open = new Set($$('#day .st.off[data-key],#day .pips i:not(.on)').map(x => x.dataset.key || 'i' + x.dataset.pip)); if (dayFresh) SN.clear(); dayFresh = false;
+  const anew = reseat; reseat = false; const fresh = dayFresh || !$('#day .ex'), tidy = sweep; scene = null; sweep = false; const open = new Set($$('#day .st.off[data-key],#day .pips i:not(.on)').map(x => x.dataset.key || 'i' + x.dataset.pip)); if (dayFresh) SN.clear(); dayFresh = false;
   const t = today(), list = S.sets.filter(s => s.date === day).sort((a, b) => a.ts - b.ts), diff = Math.round((at(t) - at(day)) / 864e5), p = day === t ? getPlan() : null, el = $('#day'); if (p) seat(p); const todo = openSlots(p);
   $('#d-main').textContent = diff === 0 ? '오늘' : diff === 1 ? '어제' : (day.slice(0, 4) === t.slice(0, 4) ? '' : day.slice(2, 4) + '년 ') + md(day);
   $('#d-main').classList.toggle('far', diff > 1); $('#d-full').textContent = diff > 1 ? `${WD[at(day).getDay()]}요일` : `${md(day)} ${WD[at(day).getDay()]}요일`;
@@ -634,19 +669,19 @@ function renderDay(moved, play = scene) { // moved: 다시 그린 뒤, 움직이
     }
     play?.(new Map()); return;
   }
-  const n = new Set(l.map(x => x[0]));
+  const n = new Set(l.map(x => x[0])); if (anew) lineup = [...n];
   const old0 = fresh && !moved ? null : SN.shot(), was0 = fresh || calm() && !play ? null : old0, top = pickBig([...n], todo); cycle(); const nx = folded() && day === t && nextSlot()?.x.k, out = l.map(([ex, ss, q, last]) => exHtml(ex, ss, q, last, ex === top, n.size, nx));
   /* 모두 한 줄이면 남는 자리만큼 줄을 키워 하루가 한눈에 */
   const rh = top ? 56 : Math.max(56, Math.min(104, Math.floor((roomOf() - 24) / n.size) - 1)); el.style.setProperty('--rh', rh + 'px'); el.style.setProperty('--rk', Math.min(innerWidth < 400 ? 1 : 1.5, (rh - 56) / 32)); el.classList.toggle('airy', rh >= 72);
   const had = $('#tip'), tip = (fresh || had) && day === t && todo.length && top && !seasoned() ? handTip() : ''; // 지금 할 수 있는 손짓일 때만
   const named = todo.length && p.name && todo.some(o => !o.x.own), head = fresh && named || $('#plh') && (named || !fresh && !tidy) ? `<div id="plh"><b>${esc(p?.name || '')}</b>${todo.length ? '<button data-act="plan-off">치우기</button>' : ''}</div>` : '';
   /* 누르는 도중에는 줄의 차례가 바뀌지 않고, 원판은 있던 자리에서 미끄러져요 */
-  const old = new Map(fresh ? [] : $$('.ex', el).map((x, i) => [x.dataset.ex, i])), was = new Map(fresh ? [] : $$('[data-key]', el).map(x => [x.dataset.key, ['x', 'w', 'h', 's'].map(k => x.style.getPropertyValue('--' + k))]));
+  const old = new Map(fresh || anew ? [] : $$('.ex', el).map((x, i) => [x.dataset.ex, i])), was = new Map(fresh ? [] : $$('[data-key]', el).map(x => [x.dataset.key, ['x', 'w', 'h', 's'].map(k => x.style.getPropertyValue('--' + k))]));
   if (old.size) { const exOf = h => h.match(/data-ex="([^"]*)"/)[1], key = new Map(); let k = -1; out.forEach((h, i) => { const o = old.get(exOf(h)); k = o ?? k; key.set(h, [k, o == null ? 1 : 0, i]); }); out.sort((p, q) => { const x = key.get(p), y = key.get(q); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; }); }
-  el.innerHTML = head + (tip || (had && !fresh && !tidy) ? `<p id="tip">${tip || '&nbsp;'}</p>` : '') + out.join('');
+  el.innerHTML = head + (tip || (had && !fresh && !tidy) ? `<p id="tip">${tip || '&nbsp;'}</p>` : '') + out.join(''); lineup = null;
   const mv = []; $$('[data-key]', el).forEach(x => { const o = was.get(x.dataset.key); if (!o) return; const n = ['x', 'w', 'h', 's'].map(k => x.style.getPropertyValue('--' + k)); if (o.join() !== n.join()) { mv.push([x, n]); ['x', 'w', 'h', 's'].forEach((k, i) => x.style.setProperty('--' + k, o[i] || 1)); } });
   if (mv.length) { void el.offsetWidth; mv.forEach(([x, n]) => ['x', 'w', 'h', 's'].forEach((k, i) => n[i] ? x.style.setProperty('--' + k, n[i]) : x.style.removeProperty('--' + k))); }
-  const changed = !was0 || was0.size !== n.size || $$('#day .ex').some(x => was0.get(x.dataset.ex)?.min !== x.classList.contains('min')); if (changed) { moved?.(was0 || old0); if (was0) (play || SN.flip)(was0); } SN.again(changed);
+  const changed = anew || !was0 || was0.size !== n.size || $$('#day .ex').some(x => was0.get(x.dataset.ex)?.min !== x.classList.contains('min')); if (changed) { moved?.(was0 || old0); if (was0) (play || SN.flip)(was0); } SN.again(changed);
   iron.again(); const now = $$('.st[data-set][data-key]', el).filter(x => open.has(x.dataset.key)).concat($$('.pips i.on', el).filter(x => open.has('i' + x.dataset.pip))); if (now.length) iron.stamp(now);
 }
 let awayAt = 0; // 화면이 가려진 때
@@ -696,8 +731,8 @@ function askWipe(ex, id, o = {}) { // o: {k 예정한 칸, fix 숫자 고치기�
   const d0 = day, c = countOf(d0, ex); if (!c.all && !(ex && rows.has(ex))) return;
   const one = id ? setById(id) : o.k && slotByKey(o.k);
   const bt = (id, t, act) => `<button class="btn ${act ? 'act' : 'line'}" id="${id}">${t}</button>`;
-  const d = sheet(o.title || (ex ? exName(ex) : '지울까요?'), '', one ? bt('x-set', `이 세트 지우기 (${sayKg(D.byId(ex), one)}${esc(setText(one))})`, true) + (o.fix ? bt('x-fix', '숫자 고치기') : '') + bt('x-all', '운동 지우기') : (ex && c.m ? bt('x-did', '모두 했어요') : '') + bt('x-all', ex ? '운동 지우기' : `이날 기록 지우기 (${c.text})`, true), { cls: 'ask' }), on = (q, f) => { const x = d.querySelector(q); if (x) x.onclick = () => { d.close(); f(); }; };
-  sure(d.querySelector('#x-all'), () => { d.close(); wipe(d0, ex); }); on('#x-set', () => id ? dropSet(id) : dropSlots([o.k])); on('#x-did', () => doAll(ex));
+  const d = sheet(o.title || (ex ? exName(ex) : '지울까요?'), '', one ? bt('x-set', `이 세트 지우기 (${sayKg(D.byId(ex), one)}${esc(setText(one))})`, true) + (o.fix ? bt('x-fix', '숫자 고치기') : '') + bt('x-all', '운동 지우기') : (ex && c.m ? bt('x-did', '모두 했어요') : '') + (ex && d0 === today() && (c.m || !c.all) ? bt('x-swap', '다른 운동으로') : '') + bt('x-all', ex ? '운동 지우기' : `이날 기록 지우기 (${c.text})`, true), { cls: 'ask' }), on = (q, f) => { const x = d.querySelector(q); if (x) x.onclick = () => { d.close(); f(); }; };
+  sure(d.querySelector('#x-all'), () => { d.close(); wipe(d0, ex); }); on('#x-set', () => id ? dropSet(id) : dropSlots([o.k])); on('#x-did', () => doAll(ex)); on('#x-swap', () => swapSheet(ex));
   on('#x-fix', () => { if (id) return editSet(id); const s = openSlots(getPlan()).find(y => y.x.k === o.k); if (s) slotSheet(s.a, s.b); });
 }
 /* 꾹 누르기는 모두 여기로 와요. find(누른 곳) → {el: 눌린 티를 낼 것, run} 또는 null. 10px 넘게 움직이거나 손가락이 더 닿으면 그만둬요 */
@@ -765,6 +800,7 @@ const iron = (() => {
 /* 바벨 손짓. 꾹 누르기(holdable)와 한곳에 있어요: 원판 위는 여기, 운동 이름·봉·날짜는 holdable.
    왼쪽으로 밀기 = 한 세트 꽂기, 오른쪽 = 마지막 원판 빼기(한 것도), 원판을 꾹 누른 채 옆으로 = 그 원판의 횟수, 위아래 = 무게(한 번에 둘 다), 그대로 떼면 지우기·고치기 창.
    한 것도 예정도 같아요(한 것은 조금 더 눌러야 들려요). 들리기 전에 움직이면 화면 넘기기. 헷갈리면 언제나 화면 넘기기가 이겨요.
+   운동의 차례: 한 줄이나 큰 운동의 이름 줄을 꾹 누르면 들리고, 그대로 위아래로 끌면 다른 운동이 자리를 비켜요. 움직이지 않고 떼면 꾹 누르기 창.
    손을 떼기 전에는 아무것도 저장하지 않아요. 그래서 끊기면(취소) 원래대로. 그동안 다른 그리기는 미뤄요 */
 const HAND = [['s', '왼쪽으로 밀면 한 세트가 들어가요'], ['h', '원판을 꾹 누른 채 옆으로 끌면 횟수예요'], ['k', '꾹 누른 채 위아래로 끌면 무게도 함께 바뀌어요'], ['x', '끝낸 원판을 다시 누르면 안 한 것이 돼요']]; let handMem = '';
 const handDid = () => { try { return localStorage.getItem('gym.hand') || handMem; } catch { return handMem; } };
@@ -806,7 +842,7 @@ const bars = (() => {
     $$('.wl', h.el).forEach(x => { x.style.height = x.offsetHeight + 'px'; }); grow(h); liftDraw(h); // 무게 글자가 늘어도 봉이 손가락 밑에서 밀리지 않게
   }
   /* 손을 놓아 줘요: 이제부터 이 손가락은 화면 넘기기 */
-  function letgo(h) { clearTimeout(h.t); h.m = 'dead'; h.used = false; h.el.classList.remove('busy'); ro.hidden = true; }
+  function letgo(h) { clearTimeout(h.t); quiet(h); h.m = 'dead'; h.used = false; h.el.classList.remove('busy'); ro.hidden = true; }
   /* 든 원판의 크기: 무게 한 칸마다 눈에 보이게, 위아래 줄을 덮지 않을 만큼만(봉 높이 --bh에 맞춰요). 원판의 숫자는 늘 횟수 */
   function grow(h) {
     const el = plate(h.el, h.i), db = h.r.db, bh = h.r.bh - (db ? RK.SHELF : 0), n = h.none ? 0 : h.y.n, t = Math.tanh(Math.abs(n) / 6), top = db ? bh * 1.06 : Math.max(bh * 1.14, h.H0 + bh * .18), H = n > 0 ? h.H0 + (top - h.H0) * t : h.H0 - (h.H0 - bh * .44) * (db ? .75 : 1) * t, w = db ? clamp(h.W0 * 1.05 * (H / h.H0) ** .8, 46, 84) : clamp(h.W0 * 1.1 * Math.sqrt(H / h.H0), 54, 92), W = $('#logscroll').clientWidth;
@@ -828,7 +864,7 @@ const bars = (() => {
   }
   function liftMove(h, ts) { // 들린 뒤에는 화면이 절대 안 넘어가요
     const D = { x: h.p.x - h.p0.x, y: h.p0.y - h.p.y };
-    if (!h.ax && Math.hypot(D.x, D.y) >= 6 && ts - h.t1 < GRACE) { h.m = 'cut'; ro.hidden = true; h.el.classList.remove('busy', 'cov'); preview(h); plate(h.el, h.i).classList.remove('hold'); return true; } // 들리자마자 움직이면 화면을 넘기려던 손가락: 아무것도 안 바꿔요
+    if (!h.ax && Math.hypot(D.x, D.y) >= 6 && ts - h.t1 < GRACE) { h.m = 'cut'; ro.hidden = true; h.el.classList.remove('busy', 'cov'); preview(h); plate(h.el, h.i).classList.remove('hold'); h.free = true; return false; } // 들리자마자 움직이면 화면을 넘기려던 손가락: 아무것도 안 바꾸고 화면을 넘겨요 (크롬은 처음 15px을 안 알려 줘서, 천천히 밀면 누르고 있는 것처럼 보여요)
     const s = h.tr.feed(ts, D.x, D.y); h.ax = s.on; if (!h.ax) return true; h.moved = true;
     for (const k of h.none ? ['x'] : ['x', 'y']) {
       const a = h[k], d = D[k]; a.pos.push([ts, d]); if (a.pos.length > 60) a.pos.shift();
@@ -847,9 +883,37 @@ const bars = (() => {
     }
   }
 
+  // ── 운동의 차례: 꾹 눌러 들고 위아래로
+  const MOVE = 8, RUB = 110, FLING = 150, REACH = 72, quiet = h => { clearTimeout(h.tt); h.el.classList.remove('hold'); };
+  function carry(h) {
+    if (SN.busy) { h.t = setTimeout(() => { if (g === h && h.m === 'pend') carry(h); }, 50); return; } // 화면이 아직 움직이는 중이면 다 멈춘 뒤에
+    const el = rowOf(h.ex); if (!el) return letgo(h); holdOff(); quiet(h); hideToast(); const l = $$('.ex', root), i = l.indexOf(el);
+    Object.assign(h, { m: 'carry', used: true, el, l, i, to: i, at: l.map(x => ({ y: x.offsetTop, h: x.offsetHeight })), s0: box.scrollTop, o: h.p, t1: performance.now(), moved: false }); root.classList.add('sorting'); el.classList.add('carry'); buzz(15);
+  }
+  function carryMove(h, ts) {
+    const far = Math.hypot(h.p.x - h.o.x, h.p.y - h.o.y); if (!h.moved && far >= 6 && ts - h.t1 < RUB) { carryOff(h); h.m = 'dead'; h.free = true; return false; } // 들리자마자 움직이면 화면을 넘기려던 손가락
+    if (!h.moved && Math.abs(h.p.y - h.o.y) >= MOVE) { h.moved = true; h.tm = ts; h.rt = requestAnimationFrame(() => roll(h, performance.now())); } carryDraw(h); return true;
+  }
+  function carryDraw(h) {
+    const a = h.at, me = a[h.i], z = a[a.length - 1], dy = clamp(h.p.y - h.o.y + box.scrollTop - h.s0, a[0].y - me.y - 6, z.y + z.h - me.y - me.h + 6), top = me.y + dy, end = top + me.h; h.dy = dy; h.el.style.transform = `translate3d(0,${dy.toFixed(1)}px,0)`; if (!h.moved) return;
+    /* 끄는 줄의 앞선 끝이 이웃의 한가운데를 넘으면 그 이웃이 비켜요. 되돌아올 때는 6px 더 */
+    let to = h.i; for (let j = h.i + 1; j < a.length; j++) if (end > a[j].y + a[j].h / 2 + (h.to >= j ? -6 : 0)) to = j; if (to === h.i) for (let j = h.i - 1; j >= 0; j--) if (top < a[j].y + a[j].h / 2 + (h.to <= j ? 6 : 0)) to = j;
+    if (to === h.to) return; h.to = to; buzz(8); h.l.forEach((x, j) => { if (j !== h.i) x.style.transform = j > h.i && j <= to ? `translateY(${-me.h}px)` : j < h.i && j >= to ? `translateY(${me.h}px)` : ''; });
+  }
+  function roll(h, was) { // 위아래 끝 가까이에서는 목록이 저절로 넘어가요. 가까울수록 빨리
+    if (g !== h || h.m !== 'carry') return; const now = performance.now(), v = box.getBoundingClientRect(), dy = h.p.y - h.o.y, k = dy < 0 ? -clamp(1 - (h.p.y - v.top) / REACH, 0, 1) : clamp(1 - (v.bottom - h.p.y) / REACH, 0, 1);
+    if (k) { const s = box.scrollTop; box.scrollTop = s + Math.sign(k) * Math.max(1, Math.abs(k) * .75 * Math.min(34, now - was)); if (box.scrollTop !== s) carryDraw(h); } h.rt = requestAnimationFrame(() => roll(h, now));
+  }
+  /* 그만두기: 모두 제자리로 미끄러져요 */
+  function carryOff(h) { cancelAnimationFrame(h.rt); const l = h.l; l.forEach(x => { x.style.transform = ''; }); h.el.classList.add('back'); setTimeout(() => { if (g?.m === 'carry') return; root.classList.remove('sorting'); l.forEach(x => x.classList.remove('carry', 'back')); }, calm() ? 0 : 170); }
+  function carryEnd(h, ok, ts) {
+    if (ok && !h.moved) { carryOff(h); renderDay(); return askWipe(h.ex); } if (!ok || h.to === h.i || ts - h.tm < FLING) return carryOff(h); // 튕긴 것은 끈 것이 아니에요
+    cancelAnimationFrame(h.rt); const o = h.l.map(x => x.dataset.ex); o.splice(h.to, 0, o.splice(h.i, 1)[0]); h.el.classList.remove('carry'); root.classList.remove('sorting'); buzz(14); reorder(o, h.ex);
+  }
+
   // ── 밀기: 꽂기와 빼기
   function swipe(h) {
-    clearTimeout(h.t); holdOff(); clearToast(h); const n = h.r.qs.length, box = sts(h.el);
+    clearTimeout(h.t); quiet(h); holdOff(); clearToast(h); const n = h.r.qs.length, box = sts(h.el);
     if (h.m === 'add') {
       if (n >= MAX) { h.m = 'dead'; h.used = true; re(box, 'shk'); toast(`한 운동에 ${MAX}세트까지 넣어요`); return; }
       const seat = layRow(h.r, [...h.r.qs.map(q => q.x), h.r.last]).pop().plates.pop(), W = $('#logscroll').clientWidth, el = document.createElement('div'); el.className = 'st inc off mv' + (seat.thin ? ' thin' : ''); el.innerHTML = `<span class="c${seat.rot ? ' rot' : ''}">${plateIn(seat)}</span>`; h.sx = W + 6; put(el, { x: h.sx + 'px', w: seat.w + 'px', h: seat.h + 'px', fs: seat.fs + 'px' });
@@ -887,7 +951,7 @@ const bars = (() => {
     if (!demo) pull(); const cur = setById(q.s.id); if (!cur) return renderDay(); Object.assign(cur, v, { u: Math.max(Date.now(), cur.u + 1) }); changed();
   }
   function finish(ok, ts = performance.now()) {
-    const h = g; if (!h) return; g = null; clearTimeout(h.t); clearTimeout(h.x?.rt); clearTimeout(h.y?.rt); ro.hidden = true; h.el.classList.remove('busy', 'cov', 'kgd'); const kind = h.m; if (ok && kind === 'lift' && h.moved) steady(h, ts);
+    const h = g; if (!h) return; g = null; clearTimeout(h.t); quiet(h); if (h.m === 'carry') { const l = later; later = false; carryEnd(h, ok, ts); if (l) renderDay(); return; } clearTimeout(h.x?.rt); clearTimeout(h.y?.rt); ro.hidden = true; h.el.classList.remove('busy', 'cov', 'kgd'); const kind = h.m; if (ok && kind === 'lift' && h.moved) steady(h, ts);
     if (kind === 'add') { if (ok && enough(h)) addOne(h); else if (h.inc) { const el = h.inc; iron.off(h.fly); void el.offsetWidth; el.classList.remove('mv', 'arm'); put(el, { x: h.sx + 'px' }); setTimeout(() => el.remove(), 200); } }
     else if (kind === 'del') { if (ok && enough(h)) takeOne(h); else spring(h); }
     else if (kind === 'cut') renderDay();
@@ -899,17 +963,17 @@ const bars = (() => {
   function move(p, ts) { // true면 화면이 넘어가지 않게 막아요
     const h = g; if (!h) return false; h.p = p; const dx = p.x - h.p0?.x, dy = p.y - h.p0?.y, ax = Math.abs(dx), ay = Math.abs(dy); if (h.trail) { h.trail.push([ts, p.x]); if (h.trail.length > 14) h.trail.splice(1, 1); }
     if (h.m === 'pend') {
-      if (Math.hypot(dx, dy) > STILL) clearTimeout(h.t); if (ax < SLOP && ay < SLOP) return false;
+      if (Math.hypot(dx, dy) > (h.st ? STILL : SLOP)) { clearTimeout(h.t); quiet(h); } if (ax < SLOP && ay < SLOP) return false; if (h.row) { h.m = 'dead'; return false; }
       if (h.edge || ay > ax * .8 || dx > 0 && !h.r.qs.length || dx > 0 && bent(h, ax, ay)) { h.m = 'dead'; return false; } // 위아래는 언제나 화면 넘기기
       h.m = dx < 0 ? 'add' : 'del'; swipe(h);
     }
     if (h.m === 'del' && bent(h, ax, ay)) { spring(h); letgo(h); return false; }
-    if (h.m === 'add' || h.m === 'del') { swipeMove(h); return true; } if (h.m === 'lift') return liftMove(h, ts); return h.used;
+    if (h.m === 'add' || h.m === 'del') { swipeMove(h); return true; } if (h.m === 'lift') return liftMove(h, ts); if (h.m === 'carry') return carryMove(h, ts); return h.used && !h.free;
   }
-  function down(p, t, ts) { if (early) return; const el = t.closest?.('.ex'), r = el?.classList.contains('big') && rows.get(el.dataset.ex); if (!r) return; const st = t.closest('.st'), h = g = { m: 'pend', el, r, ex: el.dataset.ex, st, p0: p, p, trail: [[ts, p.x]], edge: p.x < EDGE || p.x > innerWidth - EDGE }; if (st) h.t = setTimeout(() => { if (g === h && h.m === 'pend') lift(h, +st.dataset.i); }, isDone(h) ? LIFTD : LIFT); }
+  function down(p, t, ts) { if (early) return; const el = t.closest?.('.ex'), r = el && rows.get(el.dataset.ex); if (!r) return; const row = el.classList.contains('min'), st = t.closest('.st'), h = g = { m: 'pend', row, el, r, ex: el.dataset.ex, st, p0: p, p, trail: [[ts, p.x]], edge: p.x < EDGE || p.x > innerWidth - EDGE }; if (st) h.t = setTimeout(() => { if (g === h && h.m === 'pend') lift(h, +st.dataset.i); }, isDone(h) ? LIFTD : LIFT); else if (row || t.closest('header')) { h.tt = setTimeout(() => el.classList.add('hold'), 120); h.t = setTimeout(() => { if (g === h && h.m === 'pend') carry(h); }, HOLD); } }
   // 터치
   const P = t => ({ x: t.clientX, y: t.clientY, id: t.identifier }), O = { passive: false }, stop = e => { if (e.cancelable) e.preventDefault(); };
-  root.addEventListener('touchstart', e => { const T = e.touches; if (T.length === 1) { if (g) finish(false); down(P(T[0]), T[0].target, e.timeStamp); } else if (g?.m === 'pend') letgo(g); else if (g?.used) stop(e); }, O);
+  root.addEventListener('touchstart', e => { const T = e.touches; if (T.length === 1) { if (g) finish(false); down(P(T[0]), T[0].target, e.timeStamp); } else if (g?.m === 'pend') letgo(g); else if (g?.used) { stop(e); if (g.m === 'carry') { carryOff(g); g.m = 'dead'; } } }, O);
   root.addEventListener('touchmove', e => {
     if (!g) return;
     const t = [...e.touches].find(q => q.identifier === g.p0.id); if (t && move(P(t), e.timeStamp)) stop(e); // 처음 닿은 손가락만 따라가요
@@ -923,12 +987,12 @@ const bars = (() => {
   addEventListener('pointermove', e => { if (ms && e.pointerType === 'mouse') move({ x: e.clientX, y: e.clientY }, e.timeStamp); });
   addEventListener('pointerup', e => { if (!ms || e.pointerType !== 'mouse') return; ms = false; if (g?.used) { eatUp = true; setTimeout(() => { eatUp = false; }, 400); } g?.trail?.push([e.timeStamp, g.p.x]); finish(true, e.timeStamp); });
   addEventListener('blur', () => { if (ms) { ms = false; finish(false); } });
-  return { wait: () => g ? later = true : false };
+  return { wait: () => g && (!g.row || g.m === 'carry') ? later = true : false };
 })();
 /* 바벨 쓰는 법: 움직이는 작은 보기 하나. 줄을 누르면 그 손짓을 다시 보여 줘요. 움직임을 줄인 휴대폰에서는 멈춘 그림 */
 function barGuide() {
   const L = [['왼쪽으로 밀기', '한 세트 넣기. 앞 원판과 같은 무게로'], ['한 번 누르기', '끝낸 세트로 바꾸기. 띠가 붙어요'], ['끝낸 원판 누르기', '안 한 세트로 되돌리기. 자리는 그대로'], ['꾹 누른 채 옆으로', '횟수. 오른쪽으로 많이, 왼쪽으로 적게'], ['그대로 위아래로', '무게. 위로 무겁게, 아래로 가볍게. 손을 안 떼고 둘 다 바꿔요'], ['오른쪽으로 밀기', '마지막 원판 빼기. 한 것도 바로 빠져요']], calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  const d = sheet('바벨 쓰는 법', `<div id="bg" aria-hidden="true"><div class="bbl"><div class="sts"></div></div><p id="bg-n"></p></div><div class="rows">${L.map(([a, b], i) => `<button class="go" data-g="${i}" aria-pressed="${!i}"><span>${a}<em>${b}</em></span></button>`).join('')}</div><p class="note" style="padding-top:16px;border-top:1px solid var(--line)">꾹 눌렀다 그대로 떼면 숫자를 적거나 지울 수 있어요. 밀지 않고 넣으려면 운동 이름을 눌러 ‘이 운동 기록하기’. 덤벨도 똑같이 움직여요. 소리와 진동은 설정에서 꺼요.</p>`, '', { cls: 'tall' });
+  const d = sheet('바벨 쓰는 법', `<div id="bg" aria-hidden="true"><div class="bbl"><div class="sts"></div></div><p id="bg-n"></p></div><div class="rows">${L.map(([a, b], i) => `<button class="go" data-g="${i}" aria-pressed="${!i}"><span>${a}<em>${b}</em></span></button>`).join('')}</div><p class="note" style="padding-top:16px;border-top:1px solid var(--line)">꾹 눌렀다 그대로 떼면 숫자를 적거나 지울 수 있어요. 운동 이름을 꾹 누른 채 위아래로 끌면 운동 순서가 바뀌고, 그대로 떼면 다른 운동으로 바꿀 수 있어요. 밀지 않고 넣으려면 운동 이름을 눌러 ‘이 운동 기록하기’. 덤벨도 똑같이 움직여요. 소리와 진동은 설정에서 꺼요.</p>`, '', { cls: 'tall' });
   const box = d.querySelector('.sts'), say = d.querySelector('#bg-n'); let k = 0, k0 = 0, t0 = performance.now(); const KEY = [0, 1, 5, 2, 3, 4]; // 줄 → 그림
   const draw = t => { k = KEY[k0]; // t 0~1: 그 손짓의 처음부터 끝까지. 순서대로 이어지는 한 이야기예요
     const W = box.clientWidth, e = clamp01((t - .15) / .5), z = e * e * (3 - 2 * e), drop = clamp01((t - .15) / .34) * .55 + Math.pow(clamp01((t - .49) / .05), 2) * .45, n = 3, w = k === 3 ? 60 + 2.5 * Math.round(z * 4) : 60, r = k === 2 ? 10 + Math.round(z * 3) : 10, solid = k === 4 || k === 5 && t < .45 || k === 1 && t > .45, nd = solid ? 3 : 2, sets = [10, 10, 10].map((v, i) => ({ kg: i === 2 ? w : 60, reps: i === 2 ? r : v, sec: null })), bar = B.lay(sets, { W: W + 24, ref: 60 })[0], at = bar.plates, l = at[n - 1], out = [];
@@ -1585,9 +1649,15 @@ function paintBody() {
   const i = gAt == null ? -1 : gDays.indexOf(gAt); gEase = null; growAt(i < 0 ? gL() : i);
 }
 const gSum = () => K().grown().since(gDays[0]), gNow = () => gSum().at(gDays[0] + gT * (gDaily ? 1 : 7)); // 기간의 처음부터 막대 자리까지 한 것
+/* 몸의 색(0~1)과 크기: 색은 기간에 견주어, 크기는 쌓인 만큼. 막대 칸 사이는 다 셈한 값끼리 이어서 떨리지 않아요 */
+function gLook() {
+  const g = K().grown(), L = gL(), s = gSum(), days = gDays[L] - gDays[0], k = Math.min(L - 1, Math.floor(gT)), f = gT - k;
+  const [a, b] = [k, k + 1].map(i => { const l = s.look(gDays[i]), m = s.at(gDays[i]).m; return { heat: Array.from(m, (x, j) => g.power(x, days) * l.keep[j]), size: window.GymGrown.mix(l.size, l.keep) }; }), to = (x, y) => x.map((v, j) => v + (y[j] - v) * f);
+  return { heat: to(a.heat, b.heat), size: to(a.size, b.size) };
+}
 function growAt(v) { // v = 막대 자리. 칸 사이는 이어서
-  if (!gL()) return; const g = K().grown(), L = gL(); gT = Math.max(0, Math.min(L, v)); const q = Math.round(gT), d = gDays[q], n = gNow();
-  if (gb) { const w = n.m.map(x => g.power(x, gDays[L] - gDays[0])); gb.set(w.map(x => x * 20), w.map(x => Math.pow(x, .8))); } // 색과 크기는 같은 수에서
+  if (!gL()) return; const L = gL(); gT = Math.max(0, Math.min(L, v)); const q = Math.round(gT), d = gDays[q], n = gNow();
+  if (gb) { const w = gLook(); gb.set(w.heat.map(x => x * 20), w.size); }
   $('#g-knob').style.transform = `translateX(${gT / L * gRailW}px)`; $('#g-fill').style.transform = `scaleX(${gT / L})`; gAt = q === L ? null : d;
   if (q + '' !== gQ) { gQ = q + ''; const nm = gDaily ? mdOf(d) : wkOf(d), r = $('#g-rail'); $('#gd').textContent = nm; r.setAttribute('aria-valuenow', q); r.setAttribute('aria-valuetext', nm); }
   paintNums(n);
@@ -1605,9 +1675,9 @@ function paintNums(n) {
 }
 const put = (e, v) => { const x = Math.round(v), t = x < 1000 ? '' + x : n0(x); if (e.textContent !== t) e.textContent = t; };
 const digits = (box, v) => { const m = Math.max(...v), d = m >= 999.5 ? 4 : m >= 99.5 ? 3 : 2; if (+box.dataset.dg !== d) box.dataset.dg = d; };
-/* 자세히: 많이 한 부위부터 한 줄씩 → 누르면 그 부위의 근육 → 누르면 그 근육을 키운 운동. 막대의 길이와 색은 몸과 같은 수, 같은 잣대 */
+/* 자세히: 많이 한 부위부터 한 줄씩 → 누르면 그 부위의 근육 → 누르면 그 근육을 키운 운동. 막대의 길이는 세트 수, 색은 몸의 색(부위는 가장 붉은 근육) */
 function paintList(n, box) {
-  const g = K().grown(), L = gL(), days = gDays[L] - gDays[0], d = Math.floor(gDays[0] + gT * (gDaily ? 1 : 7) + 1e-6), q = [], R = Math.round;
+  const L = gL(), days = gDays[L] - gDays[0], hot = gLook().heat, d = Math.floor(gDays[0] + gT * (gDaily ? 1 : 7) + 1e-6), q = [], R = Math.round;
   for (const i of C.order(n.p)) {
     const x = C.GROWN[i], open = gPart === i; q.push({ k: 'p', id: i, name: x.name, v: n.p[i], on: open && !sel, open, st: n.p[i] ? '' : x.ids.some(j => n.m[j] >= .5) ? '거들기만' : '안 함' });
     if (open) for (const j of [...x.ids].sort((a, b) => R(n.m[b]) - R(n.m[a]) || a - b)) {
@@ -1623,7 +1693,7 @@ function paintList(n, box) {
     box.scrollTop = y; roomNums();
   }
   digits(box, n.p); const t = dark() ? 'dark' : 'light', top = Math.max(C.FULL * Math.max(1, days / 7), ...n.p, ...(gPart != null ? C.GROWN[gPart].ids.map(j => n.m[j]) : []));
-  q.forEach((r, j) => { if (r.k === 'go') return; const c = box.children[j], e = c.querySelector('em'), w = c.querySelector('.tr>i'); if (e) put(e, r.v); if (w) { w.style.width = r.v / top * 100 + '%'; w.style.background = window.GymGrown.heat(t, g.power(r.v, days) * 20); } });
+  q.forEach((r, j) => { if (r.k === 'go') return; const c = box.children[j], e = c.querySelector('em'), w = c.querySelector('.tr>i'); if (e) put(e, r.v); if (w) { w.style.width = r.v / top * 100 + '%'; w.style.background = window.GymGrown.heat(t, Math.max(...(r.k === 'p' ? C.GROWN[r.id].ids : [muAt(r.id)]).map(j => hot[j])) * 20); } });
 }
 function roomNums() { const x = Math.max(0, $('#g-nums').getBoundingClientRect().height - 84); $('#bodyscroll').style.setProperty('--ex', x + 'px'); gb?.room(x, still()); } // 목록이 자리를 쓴 만큼 몸이 위로 비켜 작아져요. 그림판 크기는 그대로
 new ResizeObserver(() => { if (tab === 'body') roomNums(); }).observe($('#g-nums'));
@@ -1826,7 +1896,7 @@ const letGo = e => {
 addEventListener('pointerup', letGo); addEventListener('pointercancel', letGo);
 
 // ── 설정
-const backupJson = () => JSON.stringify({ app: 'gym', v: 1, exported: new Date().toISOString(), sets: real.sets, custom: real.custom, routines: real.routines, deleted: real.deleted, planned: [plan, ...late].filter(Boolean).map(leftOver).filter(p => p.items.length), settings: { body: real.settings.body, alias: real.settings.alias, rest: real.settings.rest, lastw: real.settings.lastw, band: real.settings.band, look: real.settings.look, clackVol: real.settings.clackVol, alarmVol: real.settings.alarmVol } });
+const backupJson = () => JSON.stringify({ app: 'gym', v: 1, exported: new Date().toISOString(), sets: real.sets, custom: real.custom, routines: real.routines, deleted: real.deleted, planned: [plan, ...late].filter(Boolean).map(p => ({ ...leftOver(p), ...(p.date === today() && { order: [...new Set(p.items.filter(i => !i.ts).map(i => i.ex))] }) })).filter(p => p.items.length), settings: { body: real.settings.body, alias: real.settings.alias, rest: real.settings.rest, lastw: real.settings.lastw, band: real.settings.band, look: real.settings.look, clackVol: real.settings.clackVol, alarmVol: real.settings.alarmVol } });
 // 공유는 .json을 받지 않는 휴대폰이 많아, 안 되면 .txt로 보내요 (불러오기는 둘 다 돼요)
 function shareFile() {
   for (const [x, type] of [['json', 'application/json'], ['txt', 'text/plain']]) try { const f = new File([backupJson()], `운동기록-${today()}.${x}`, { type }); if (navigator.canShare?.({ files: [f] })) return f; } catch { }
@@ -1934,9 +2004,10 @@ function importText(t) {
   const sets = o.sets.map(cleanSet).filter(Boolean), custom = (Array.isArray(o.custom) ? o.custom : []).map(cleanEx).filter(Boolean), routines = (Array.isArray(o.routines) ? o.routines : []).map(cleanRoutine).filter(Boolean), newR = routines.filter(r => !real.routines.some(x => x.id === r.id)).length, bad = o.sets.length - sets.length, have = new Set(real.sets.map(s => s.id));
   // 직접 불러온 것이니, 온라인을 포함해 전에 남은 '지운 표시'보다 우선해요(r). 고친 내용은 더 나중 것이 그대로 이겨요
   const live = f => f.map(x => ({ ...x, r: Math.max(Date.now(), (real.deleted[x.id]?.u || 0) + 1) }));
+  let order = null; // 백업할 때 보이던 오늘 운동의 차례 (옛 백업에는 없어요)
   // 예정은 예정으로 되돌려요. 그날 것이 이미 있으면 내 것을 그대로 둬요
-  for (const p of (Array.isArray(o.planned) ? o.planned : []).map(cleanPlan).filter(Boolean)) if (p.items.length && p.date >= shift(today(), -KEEPD)) { if (p.date === today()) { if (!plan || plan.items.every(i => i.sets.every(isMirror))) setPlan({ ...p, items: [...p.items, ...(plan?.items || []).filter(i => !p.items.some(q => q.ex === i.ex))] }); } else if (p.date < today() && !late.some(q => q.date === p.date)) setLate([...late, p].sort((a, b) => a.date < b.date ? -1 : 1)); }
-  pull(); merge(real, { sets: live(sets), custom: live(custom), routines: live(routines), deleted: {} }); if (!cfg().body && num(o.settings?.body, 20, 400)) setCfg('body', o.settings.body);
+  for (const p of (Array.isArray(o.planned) ? o.planned : []).map(cleanPlan).filter(Boolean)) if (p.items.length && p.date >= shift(today(), -KEEPD)) { if (p.date === today()) { if (!plan || plan.items.every(i => i.sets.every(isMirror))) { order = o.planned.find(q => q?.date === p.date)?.order; setPlan({ ...p, items: [...p.items, ...(plan?.items || []).filter(i => !p.items.some(q => q.ex === i.ex))] }); } } else if (p.date < today() && !late.some(q => q.date === p.date)) setLate([...late, p].sort((a, b) => a.date < b.date ? -1 : 1)); }
+  pull(); merge(real, { sets: live(sets), custom: live(custom), routines: live(routines), deleted: {} }); if (Array.isArray(order) && plan && !demo) setPlan(settle(plan, order)); if (!cfg().body && num(o.settings?.body, 20, 400)) setCfg('body', o.settings.body);
   if (!real.st.rest && o.settings?.rest) { setCfg('rest', cleanRest(o.settings.rest)); restCfg(); } if (!real.st.lastw && typeof o.settings?.lastw === 'boolean') setCfg('lastw', o.settings.lastw);
   if (!real.st.band && o.settings?.band) { setCfg('band', window.GYM_BAND.ok(o.settings.band)); paintBand(); }
   if (!real.st.look && Object.keys(cleanLook(o.settings?.look)).length) setCfg('look', cleanLook(o.settings.look));
@@ -2055,7 +2126,7 @@ addEventListener('click', e => {
   lastTap = { t: now, x: e.clientX, y: e.clientY, k };
 }, true);
 addEventListener('input', () => { lastTap.t = -1e9; }, true); // 사이에 글을 적었으면 두 번 누른 게 아니에요
-holdable($('#day'), t => { const x = t.closest('.ex'); return !x || t.closest('.st') ? null : { el: x, run: () => askWipe(x.dataset.ex) }; }); // 원판은 bars가 맡아요
+holdable($('#day'), t => { const x = t.closest('.ex'); return !x || t.closest('.st,header') || x.classList.contains('min') ? null : { el: x, run: () => askWipe(x.dataset.ex) }; }); // 원판, 한 줄, 이름 줄은 bars가 맡아요
 holdable($('.top.log h1'), () => countOf(day).all ? { el: $('.top.log h1'), run: () => askWipe() } : null);
 $('#d-now').onclick = () => go(today());
 $('#d-pick').onclick = () => {
@@ -2090,6 +2161,6 @@ function start(hot) {
   useCustom(S.custom); paintBanner(); if (draft.value.trim() && (!dr || dat === today())) openType(false); else { grow(); closeType(); } RT.init({ cfg: () => cfg().rest, vol: () => volOf('alarmVol'), paint: paintRest, label: restLabel, open: () => { document.querySelectorAll('dialog[open]').length || (show('log'), go(today())); } }); CL.init(() => cfg().clack, () => volOf('clackVol')); show(h.tab || { '#graph': 'graph', '#body': 'body' }[location.hash] || 'log'); cloud.run();
 }
 try { window.claude?.hot?.snapshot?.(() => ({ tab, day, draft: demo ? draftMem : [typed0, draft.value].filter(Boolean).join('\n'), data: canWrite ? null : JSON.stringify(real) })); } catch { }
-SN.init({ day: $('#day'), box, buzz }); window.__gym = { mic, merge, cloud, get S() { return S; }, get real() { return real; }, get b3() { return b3; }, get gb() { return gb; }, get grow() { return { t: gT, L: gL(), run: !!(gRun || gEase), sel, days: gDays, show: growAt, pick, part: gPart, all: gAll }; }, get plan() { return getPlan(); }, get late() { return late; }, enter, get K() { return K(); }, get stack() { return stack; } }; // 시험용
+SN.init({ day: $('#day'), box, buzz }); window.__gym = { mic, merge, cloud, get S() { return S; }, get real() { return real; }, get b3() { return b3; }, get gb() { return gb; }, get grow() { return { t: gT, L: gL(), run: !!(gRun || gEase), sel, days: gDays, show: growAt, pick, part: gPart, all: gAll }; }, get plan() { return getPlan(); }, get late() { return late; }, enter, backup: backupJson, get K() { return K(); }, get stack() { return stack; } }; // 시험용
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data);
 })();

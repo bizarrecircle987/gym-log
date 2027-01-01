@@ -16,7 +16,13 @@ var USED = ['', '조금', '같이', '주로'];          // 이날 한 것끼리 
 
 /* 몸 화면의 부위. 이 차례가 비슷할 때의 차례, 하체에는 둔근도 */
 var GROWN = [['가슴'], ['등'], ['하체', '둔근'], ['어깨'], ['팔'], ['복근']].map(function (g) { return { name: g[0], groups: g, ids: D.MUSCLES.map(function (m, i) { return g.indexOf(m.group) >= 0 ? i : -1; }).filter(function (i) { return i >= 0; }) }; });
-var FULL = 14; // 한 주에 이만큼 하면 다 큰 몸, 가장 붉은 색
+var FULL = 14; // 기간 내내 한 주에 이만큼 하면 가장 붉은 색
+/* 몸의 크기 0~1: 기간을 시작한 뒤로 쌓인 세트 수만 봐요. 기간으로 나누지 않아서 오래 할수록 커져요.
+   한 주 12세트씩이면 1주 .3, 1달 .53, 3달 .75, 1년 1. 처음에는 빨리, 갈수록 천천히 */
+var EARLY = 3, MOST = 600;
+function size(n) { return Math.min(1, Math.log(1 + n / EARLY) / Math.log(1 + MOST / EARLY)); }
+/* 쉰 몸: 한 근육을 REST일 넘게 전혀 안 쓰면 그다음 날부터 천천히 줄어 LEAST까지. 다시 하면 BACK세트쯤에 대부분 돌아와요 */
+var REST = 14, LEAST = .6, FADE = 30, BACK = 6;
 /* 많이 한 부위부터. 남은 것 가운데 가장 많은 것과 10% 안이면 비슷한 것으로 보고 위의 차례를 따라요 */
 function order(p) {
   var a = p.map(function (v, i) { return i; }), out = [];
@@ -85,7 +91,8 @@ function make(sets, o) {
   /* 몸 화면: 기간을 시작한 뒤로 한 세트 수. 부위 = 그 부위 운동을 몇 세트 했는지(운동 하나는 한 부위, 세트 하나는 1),
      근육 = 그 운동이 근육을 쓰는 만큼(data.js의 muscles)으로 더한 것, 근육 차례는 D.MUSCLES. 날짜는 모두 날 번호(T.dayNo).
      since(a) = a 다음 날부터: at(d) → {m: 근육 32개, p: 부위 6개}, d는 이어진 수(날 사이는 m만 이어서), top(d, i) = 근육 i의 수를 이룬 운동마다의 몫
-     power(n, 날수) = 색과 크기 0~1. 한 주 FULL세트씩 했으면 1. 기간이 달라도 같은 잣대 */
+     look(d) → {size, keep, rest}: 근육마다 쌓인 만큼의 크기(줄지 않아요), 쉬어서 남은 몫 LEAST~1, 쉰 날 수(-1 = 한 적 없음). 몸의 크기 = GymGrown.mix(size, keep)
+     power(n, 날수) = 색 0~1, 기간에 견주어: 기간 내내 한 주 FULL세트씩 했으면 1. 몸의 색 = power × keep */
   function grown() {
     if (c.grown) return c.grown;
     var n = D.MUSCLES.length, pos = {}, last = T.dayNo(TODAY), first = null, day = {}, runs = {};
@@ -93,14 +100,20 @@ function make(sets, o) {
     sets.forEach(function (s) { var d = T.dayNo(s.date); if (d > last) return; (day[d] = day[d] || []).push(D.byId(s.ex)); if (first === null || d < first) first = d; });
     function since(a) {
       if (runs[a]) return runs[a];
-      var M = [new Float32Array(n)], P = [GROWN.map(function () { return 0; })];
+      var M = [new Float32Array(n)], P = [GROWN.map(function () { return 0; })], H = [new Float32Array(n).fill(1)], R = [new Int32Array(n).fill(-1)];
       for (var d = a + 1; d <= last; d++) {
         var x = day[d], m = M[M.length - 1], p = P[P.length - 1];
         if (x) { m = m.slice(); p = p.slice(); x.forEach(function (e) { for (var id in e.muscles) if (id in pos) m[pos[id]] += +e.muscles[id] || 0; for (var i = 0; i < p.length; i++) if (GROWN[i].groups.indexOf(e.group) >= 0) p[i]++; }); }
-        M.push(m); P.push(p);
+        var was = M[M.length - 1], h = H[H.length - 1].slice(), r = R[R.length - 1].slice();
+        for (var j = 0; j < n; j++) {
+          if (m[j] > was[j]) { r[j] = 0; h[j] = Math.min(1, 1 - (1 - h[j]) * Math.exp((was[j] - m[j]) / BACK)); }
+          else if (r[j] >= 0 && ++r[j] > REST) h[j] = LEAST + (h[j] - LEAST) * Math.exp(-1 / FADE);
+        }
+        M.push(m); P.push(p); H.push(h); R.push(r);
       }
       return (runs[a] = {
         at: function (d) { var i = Math.max(0, Math.min(M.length - 1, d - a)), k = Math.floor(i), f = i - k, u = M[k], v = M[k + 1]; return { m: f > 1e-6 && u !== v ? u.map(function (x, j) { return x + (v[j] - x) * f; }) : u, p: P[k] }; },
+        look: function (d) { var i = Math.max(0, Math.min(M.length - 1, d - a)); return { size: Array.from(M[i], size), keep: H[i], rest: R[i] }; },
         top: function (d, i) { var m = {}; for (var j = a + 1; j <= d; j++) (day[j] || []).forEach(function (e) { var w = +e.muscles[D.MUSCLES[i].id] || 0; if (w > 0) m[e.id] = (m[e.id] || 0) + w; }); return Object.keys(m).sort(function (x, y) { return m[y] - m[x]; }).map(function (ex) { return { ex: ex, sets: m[ex] }; }); }
       });
     }
@@ -133,6 +146,6 @@ function blocks(sets) {
   });
   return out;
 }
-var api = { make: make, GROWN: GROWN, FULL: FULL, order: order, period: period, blocks: blocks, byTier: byTier, HARD: HARD, CUT: CUT, USED: USED, ko: ko, n1: n1, n0: n0, kg: kgs, secs: secs };
+var api = { make: make, GROWN: GROWN, FULL: FULL, REST: REST, LEAST: LEAST, size: size, order: order, period: period, blocks: blocks, byTier: byTier, HARD: HARD, CUT: CUT, USED: USED, ko: ko, n1: n1, n0: n0, kg: kgs, secs: secs };
 root.GymCalc = api; if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

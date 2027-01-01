@@ -357,3 +357,9 @@ dialog .sure{background:var(--hot)!important;color:#160a06!important}
 .exn .nb{white-space:nowrap}.big .exn .nb .cv{display:inline-block;margin:0 0 0 6px;vertical-align:.12em}
 /* 못 알아들었으면 넣을 것이 없어요. 마이크 자리는 그대로 */
 dialog.say[data-say=lost] .dk .two{visibility:hidden}
+/* 운동의 차례 바꾸기: 든 것은 떠 있고, 나머지는 비켜요 */
+.sorting .ex{transition:transform .16s cubic-bezier(.2,.8,.3,1)}.sorting .ex.carry{z-index:4;background:var(--bg);background:light-dark(#fff,#2b3235);box-shadow:0 0 0 2px var(--ink),0 10px 24px rgb(0 0 0/.45);transition:none;scale:1.015}.sorting .ex.carry.back{transition:transform .16s cubic-bezier(.2,.8,.3,1);scale:1;box-shadow:none}.sorting .carry button{border-color:transparent}
+.ex.landed{z-index:4;background:var(--bg)}
+@media(prefers-reduced-motion:reduce){.sorting .ex,.sorting .ex.carry.back{transition:none}}
+/* 다른 운동으로 */
+.swp .pr{display:block}.swp .pr:first-child{border-top:0}.swp .pr span{flex:none;font-weight:800;white-space:nowrap}.swp+.go{margin-top:0}

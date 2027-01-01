@@ -19,6 +19,11 @@
   });
   // 온몸의 평균도 조금 섞어요: 한 곳만 한 사람이 풍선처럼 되지 않게. 한 덩어리인 근육끼리는 크기를 서로 나눠 가져요(색은 제 것). 안 그러면 가슴 가운데만 솟아 턱이 져요
   var MATES = [[/^(lats_u|rota|rhom|traps_m)/, .4], [/^chest/, .8], [/^lats/, .7], [/^traps/, .5], [/^delt/, .35], [/^tri/, .5], [/^fore/, .5], [/^abs/, .4], [/^glute/, .5], [/^quads/, .45], [/^calves/, .5]].map(function (g) { return [IDS.map(function (id, i) { return g[0].test(id) ? i : -1; }).filter(function (i) { return i >= 0; }), g[1]]; });
+  /* 쌓인 크기 32개 → 그릴 크기. 쉰 몫(keep)은 섞은 뒤에 제 것만 곱해요: 옆 근육이 쉰다고 하고 있는 근육이 줄면 안 돼요 */
+  function mix(size, keep) {
+    var a = Array.from(size); MATES.forEach(function (g) { var t = 0; g[0].forEach(function (i) { t += a[i] / g[0].length; }); g[0].forEach(function (i) { a[i] += (t - a[i]) * g[1]; }); });
+    var all = a.reduce(function (x, y) { return x + y; }, 0) / N; return a.map(function (x, i) { return (x * .82 + all * .18) * keep[i]; });
+  }
   function heat(t, s) { // 셰이더의 heat()와 같은 색을 화면 글자 쪽에서도. s = 0~20
     var k = s < 4 ? 0 : s < 10 ? 1 : 2, f = Math.min(1, [s / 4, (s - 4) / 6, (s - 10) / 10][k]), a = LOOK[t].lv[k], b = LOOK[t].lv[k + 1];
     return 'rgb(' + [1, 3, 5].map(function (i) { var x = parseInt(a.substr(i, 2), 16), y = parseInt(b.substr(i, 2), 16); return Math.round(x + (y - x) * f); }).join(',') + ')';
@@ -194,9 +199,9 @@
     }
     var me = {
       frames: 0, js: 0, onPick: opts.onPick, onTurn: opts.onTurn, onTwice: opts.onTwice, before: opts.before, kick: kick, pick: pick, el: el,
-      /* sets = 색(0~20), grow = 크기. 근육 32개. grow 0 = 안 키운 몸, 1 = 다 큰 몸 */
+      /* sets = 색(0~20), grow = 크기(mix를 거친 것). 근육 32개. grow 0 = 안 키운 몸, 1 = 다 큰 몸 */
       set: function (sets, grow) {
-        var u = U.uM.value, a = Array.from(grow); MATES.forEach(function (g) { var t = 0; g[0].forEach(function (i) { t += a[i] / g[0].length; }); g[0].forEach(function (i) { a[i] += (t - a[i]) * g[1]; }); }); var all = a.reduce(function (x, y) { return x + y; }, 0) / N; a = a.map(function (x) { return x * .82 + all * .18; }); for (var i = 0; i < N; i++) { u[i * 3] = sets[i]; u[i * 3 + 1] = a[i]; u[i * 3 + 2] = THIN[i] + (FULL[i] - THIN[i]) * a[i]; }
+        var u = U.uM.value, a = grow; for (var i = 0; i < N; i++) { u[i * 3] = sets[i]; u[i * 3 + 1] = a[i]; u[i * 3 + 2] = THIN[i] + (FULL[i] - THIN[i]) * a[i]; }
         U.uOpen.value.set(OPEN[0] + OPEN[1] * (a[7] * .6 + a[8] * .4) + OPEN[2] * a[12], OPEN[3] + OPEN[4] * (a[26] * .5 + a[29] * .5), BROAD * ((a[7] + a[8]) * .35 + a[12] * .3) - .006); kick();
       },
       /* i = 근육 번호, 번호 여럿(한 부위), -1 = 놓기 */
@@ -212,6 +217,6 @@
     };
     me.theme(theme); resize(); return me;
   }
-  var api = { load: load, create: create, unfold: unfold, IDS: IDS, LOOK: LOOK, heat: heat, THIN: THIN, FULL: FULL, OPEN: OPEN, get ready() { return !!M; } };
+  var api = { load: load, create: create, unfold: unfold, IDS: IDS, LOOK: LOOK, mix: mix, heat: heat, THIN: THIN, FULL: FULL, OPEN: OPEN, get ready() { return !!M; } };
   if (typeof window !== 'undefined') window.GymGrown = api; if (typeof module !== 'undefined') module.exports = api;
 })();
