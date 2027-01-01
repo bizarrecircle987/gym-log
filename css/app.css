@@ -167,22 +167,30 @@ summary{cursor:pointer;list-style:none;justify-content:space-between}summary::-w
 
 /* 몸 */
 #park{display:none}
-/* 몸 화면: 날짜, 몸, 숫자 셋, 막대, 기간. 한 화면에 다 들어와요 */
-#bodyscroll{display:flex;flex-direction:column;padding-bottom:4px;--red:light-dark(#b3201c,#ff8475);--redb:light-dark(#b3201c,#dc4438);--rail:light-dark(#aab6ba,#566065)}
-#gd{flex:none;padding-top:12px;font-size:52px;line-height:1.1;text-align:center;white-space:nowrap}
-#stage{flex:1 0 240px;height:auto;max-height:none;min-height:240px;margin-top:8px;overflow:visible}#g3d{position:absolute;inset:0}
+/* 몸 화면: 몸이 맨 위부터, 날짜는 그 왼쪽 위에. 숫자 셋, 막대, 기간까지 한 화면에. --ex = 자세히 칸이 더 길어진 만큼 */
+#bodyscroll{position:relative;display:flex;flex-direction:column;padding-bottom:4px;--red:light-dark(#b3201c,#ff8475);--redb:light-dark(#b3201c,#dc4438);--rail:light-dark(#aab6ba,#566065);--ex:0px}
+#gd{position:absolute;z-index:1;left:var(--g);top:14px;font-size:34px;line-height:1.1;white-space:nowrap;pointer-events:none}
+#stage{flex:1 0 240px;height:auto;max-height:none;min-height:240px;margin:0;overflow:visible}#g3d{position:absolute;inset:0 0 calc(-1*var(--ex))}
 #g3d-msg{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;text-align:center;color:var(--soft);pointer-events:none}#g3d-msg:empty{display:none}#g3d-msg button{pointer-events:auto}
-#stage.off{flex:none;padding:24px var(--g);min-height:0}#stage.off #g3d{display:none}#stage.off #g3d-msg{position:static}
-#g-turn{position:absolute;right:8px;bottom:0;padding:0 12px;font-weight:800;font-size:16px;color:var(--soft)}
-#g-nums{flex:none;display:flex;height:84px;padding:0 var(--g);text-align:center;white-space:nowrap;align-items:end}#g-nums>*{flex:1}#g-nums b{display:block;font-weight:800;font-size:16px;line-height:1.2;color:var(--soft)}#g-nums .cv{display:inline-block;width:14px;height:14px;margin:0 -18px -2px 4px}
-#g-nums em{font:400 48px/1.2 var(--num)}#g-nums span{display:inline-block;position:relative;margin-left:6px;text-align:left}#g-nums i{position:absolute;left:0;bottom:23px;font:800 17px/1 var(--txt);color:var(--soft)}#g-nums i.up{color:var(--red)}#g-nums u{text-decoration:none;font-weight:800;font-size:15px;line-height:1;color:var(--soft)}
-#g-than{flex:none;height:20px;text-align:center;font-size:14px;line-height:20px;color:var(--soft)}
+#stage.off{flex:none;padding:16px var(--g);min-height:0}#stage.off #g3d{display:none}#stage.off #g3d-msg{position:static}
+#g-turn,#g-all{position:absolute;right:8px;bottom:0;padding:0 12px;font-weight:800;font-size:16px;color:var(--soft)}#g-all{right:auto;left:8px}
+#g3d.big~button,#bodyscroll:has(>#stage>.big) #gd{background:color-mix(in srgb,var(--bg) 82%,transparent);border-radius:var(--r);color:var(--ink)}#bodyscroll:has(>#stage>.big) #gd{padding:2px 10px;margin:-2px -10px}#g3d.big~button{bottom:8px}
+#g-nums{flex:none;position:relative;z-index:1;display:flex;height:84px;padding:0 var(--g);text-align:center;white-space:nowrap;align-items:end}#g-nums>*{flex:1}#g-nums b{display:block;font-weight:800;font-size:16px;line-height:1.2;color:var(--soft)}#g-nums .cv{display:inline-block;width:14px;height:14px;margin:0 -18px -2px 4px}
+#g-nums em{font:400 48px/1.2 var(--num)}#g-nums u{text-decoration:none;font-weight:800;font-size:15px;line-height:1;color:var(--soft);margin-left:5px}
+#g-nums[data-dg="3"] em{font-size:44px}#g-nums[data-dg="4"] em{font-size:34px}
+@media(max-width:399px){#g-nums{padding:0 8px}#g-nums[data-dg="3"] em{font-size:38px}#g-nums[data-dg="4"] em{font-size:29px}}
+/* 자세히: 몸은 위에 그대로 있고 이 칸만 밀려요 */
+.open #stage{flex:1 1 0;min-height:150px}#g-nums.all{display:block;flex:1.06 1 0;height:0;min-height:160px;overflow:hidden auto;overscroll-behavior:contain;padding:0 var(--g);--nw:64px;text-align:left;white-space:normal;border-top:1px solid var(--line)}#g-nums.all[data-dg="3"]{--nw:76px}#g-nums.all[data-dg="4"]{--nw:92px}
+.gr_{display:grid;grid-template-columns:96px minmax(0,1fr) var(--nw) 12px;align-items:center;gap:0 12px;width:100%;min-height:52px}.gr_.p{font-weight:800;border-top:1px solid var(--line)}.gr_.p:first-child{border:0}.gr_.p svg{width:12px;height:12px;color:var(--soft)}.gr_[aria-expanded=true] svg{transform:scaleY(-1)}
+.gr_.m,.gr_.e{min-height:48px;font-size:15px}.gr_.m{border-radius:var(--r)}.gr_[aria-pressed=true]{background:var(--field);box-shadow:-8px 0 0 var(--field),8px 0 0 var(--field)}.gr_.lg>span:first-child{font-size:14px;letter-spacing:-.07em;white-space:nowrap}.gr_.e{grid-template-columns:minmax(0,1fr) var(--nw) 12px;padding-left:20px;color:var(--soft)}.gr_.e svg{width:12px;height:12px}
+.gr_ .tr{display:block;height:14px;border-radius:3px;background:var(--field);overflow:hidden}.gr_.m .tr{height:8px}.gr_[aria-pressed=true] .tr{background:var(--bg)}.gr_ .tr i{display:block;height:100%;border-radius:3px}.gr_ .n,.gr_ .w{text-align:right;white-space:nowrap}.gr_ .w{font-size:14px;color:var(--soft);font-weight:500}
+#g-nums.all[data-dg] em{font-size:28px;line-height:1}#g-nums.all[data-dg] .m em,#g-nums.all[data-dg] .e em{font-size:19px}#g-nums.all u{font-size:14px;margin-left:3px}#g-nums.all .go{min-height:52px;font-size:16px;gap:12px}#g-nums.all .go svg{width:12px;height:12px;margin:0;color:var(--soft)}#g-nums.all .m~.go[data-grow]{padding-left:20px;border:0;font-size:15px}
+#stage.off~#g-nums.all{order:1;flex:none;height:auto;overflow:visible}
 #g-bar{flex:none;display:flex;align-items:center;gap:12px;padding:4px 30px 0 12px}#g-play{width:56px;height:60px;flex:none;display:grid;place-items:center}#g-play svg{width:32px;height:32px;fill:var(--ink)}
 #g-rail{flex:1;height:60px;position:relative;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}#g-rail i{position:absolute;left:0;width:100%;top:26px;height:8px;border-radius:4px;background:var(--rail)}#g-rail #g-fill{background:var(--redb);transform-origin:0 50%}
 #g-knob{position:absolute;left:0;top:12px;width:36px;height:36px;margin-left:-18px;border-radius:50%;background:var(--act);box-shadow:0 2px 8px rgb(0 0 0/.35);will-change:transform}
 #b-per{flex:none}#b-per .seg{background:none}#b-per .seg button{font-weight:500;font-size:17px}#b-per .seg [aria-pressed=true]{background:none;color:var(--ink);font-weight:800}
-#muscle{flex:none;padding:0 var(--g)}#muscle .chips{padding:16px 0}
-.none #gd{font-size:30px;padding-top:24px}.none #g-turn,.none #g-nums,.none #g-than,.none #g-bar{display:none}.none #stage{margin-bottom:16px}
+.none #gd,#gd:has(+.off){position:static;text-align:center}#gd:has(+.off){padding-top:16px}.none #gd{font-size:30px;padding-top:24px}.none #g-turn,.none #g-all,.none #g-nums,.none #g-bar{display:none}.none #stage{margin-bottom:16px}
 #stage.off~#g-bar #g-play{visibility:hidden}
 
 /* 운동 설명, 찾아보기. 그림 한 장에 두 자세가 나란히 있어 반씩 보여요 */
@@ -281,8 +289,8 @@ dialog textarea{width:100%;border:0;border-radius:var(--r);background:var(--fiel
 .bbl .did::after{animation:band .11s var(--sd,0s) cubic-bezier(.2,.8,.4,1) both}@keyframes band{0%{transform:scaleY(.1)}70%{transform:scaleY(1.2)}}
 .bbl .undid::after{animation:unband .13s cubic-bezier(.5,0,.8,.4) both}@keyframes unband{30%{transform:scaleY(1.1)}to{transform:scaleY(0)}}
 #ro{position:fixed;left:0;top:0;z-index:60;padding:8px 14px 10px;min-width:132px;background:#14181a;color:#f3f5f5;border-radius:10px;text-align:center;white-space:nowrap;pointer-events:none;box-shadow:0 8px 24px rgb(0 0 0/.45),0 0 0 1px rgb(255 255 255/.14)}
-#ro p,#ro small{display:block;font-size:var(--t3);line-height:1.35;color:#b9c2c5}#ro b{display:block;font:400 56px/1.12 var(--num);font-variant-numeric:tabular-nums}#ro.duo b{font-size:44px;line-height:63px}#ro.duo b i{margin-right:6px}#ro b.ko{font:400 38px/63px var(--disp)}#ro b i{font:800 20px/1 var(--txt);margin-left:4px}#ro b .as{margin:0 8px 0 0}
-#ro.sm{min-width:0;padding:6px 12px;display:flex;align-items:center;gap:10px}#ro.sm small{display:none}#ro.sm b{font-size:36px;line-height:1.1}#ro.sm b.ko{font:400 26px/40px var(--disp)}#ro.sm b i{font-size:15px}#ro[hidden]{display:none}
+#ro p,#ro small{display:block;font-size:var(--t3);line-height:1.35;color:#b9c2c5}#ro b{display:block;font:400 56px/1.12 var(--num);font-variant-numeric:tabular-nums}#ro b{font-size:46px;line-height:60px;display:flex;justify-content:center;align-items:baseline;gap:10px}#ro b span{display:block;transition:transform .12s,color .12s;transform-origin:50% 76%}#ro b span:first-child{transform-origin:100% 76%}#ro b span:last-child:not(:first-child){transform-origin:0 76%}#ro b[data-on=x] span:last-child,#ro b[data-on=y] span:first-child{transform:scale(.62);color:#b9c2c5}#ro b em{font:400 32px/1 var(--disp)}#ro b .by{margin:0;color:#b9c2c5}#ro b i{font:800 20px/1 var(--txt);margin-left:4px}#ro b .as{margin:0 8px 0 0}
+#ro.sm{min-width:0;padding:6px 12px;display:flex;align-items:center;gap:10px}#ro.sm small{display:none}#ro.sm b{font-size:34px;line-height:40px;gap:7px}#ro.sm b em{font-size:24px}#ro.sm b i{font-size:15px}#ro.xs p{display:none}#ro.xs b{font-size:26px;line-height:32px;gap:5px}#ro[hidden]{display:none}
 /* 지금 하는 운동은 크게: 높이 --bh는 js가 남는 자리만큼 줘요 */
 .ex.big{padding:12px 0 4px}.big header{align-items:flex-end;min-height:80px;gap:12px}.big .exn{min-height:56px;gap:6px;align-items:flex-end;padding-bottom:7px}.big .exn h2{font-size:28px;line-height:1.15}.big .exn .cv{margin-bottom:9px}
 .ex.big .kg{height:80px;align-items:flex-end}.ex.big .kg .nu{font-size:72px;line-height:.98}.ex.big .kg small{font-size:20px;padding-bottom:6px;margin-left:5px}.ex.big .kg .bw{font-size:44px;line-height:1.2}.ex.big .kg .as{font-size:16px}

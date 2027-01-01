@@ -8,9 +8,21 @@
   var IDS = ['chest_upper', 'chest_mid', 'chest_lower', 'traps_upper', 'traps_mid', 'traps_lower', 'rhomboids', 'lats_upper', 'lats_lower', 'erectors', 'rotator_cuff', 'delt_front', 'delt_side', 'delt_rear', 'biceps', 'brachialis', 'triceps_long', 'triceps_lateral', 'forearm_flexors', 'forearm_extensors', 'abs_upper', 'abs_lower', 'obliques', 'glute_max', 'glute_med', 'quads_rectus', 'quads_lateral', 'quads_medial', 'hamstrings', 'adductors', 'calves_gastro', 'calves_soleus'], N = IDS.length;
   // 0, 4, 10, 20세트의 색. 원래 근육 색을 붉은 쪽으로 옮긴 것
   var LOOK = {
-    dark: { lv: ['#b7a19a', '#d67c6b', '#c9332a', '#980711'], base: '#8f989c', line: '#1c0a0a', dim: '#4a5256', hemi: ['#f1f3ff', '#4a4243', 1.75], key: 2.1, fill: .35, rim: 1.3 },
-    light: { lv: ['#dcc8c0', '#e28f80', '#c22f27', '#860610'], base: '#cfd6d8', line: '#3a1614', dim: '#d3dadc', hemi: ['#ffffff', '#a99a97', 2.0], key: 1.9, fill: .35, rim: .8 }
+    dark: { lv: ['#b3a29c', '#d9796a', '#d02c24', '#ad0c12'], base: '#8f989c', line: '#1c0a0a', dim: '#4a5256', hemi: ['#f1f3ff', '#4a4243', 1.75], key: 2.1, fill: .35, rim: 1.3 },
+    light: { lv: ['#dccbc4', '#e28b7c', '#c8271f', '#99080f'], base: '#cfd6d8', line: '#3a1614', dim: '#d3dadc', hemi: ['#ffffff', '#a99a97', 2.0], key: 1.9, fill: .35, rim: .8 }
   };
+  // 안 키운 몸과 다 큰 몸에서 근육을 얼마나 밀지(구운 모양의 몇 배), 팔다리를 벌리는 정도
+  var THIN = [], FULL = [], OPEN = [.075, .15, .06, .004, .055], CY = .898, SPAN = 1.88, BROAD = .03, WIDE = .98;
+  IDS.forEach(function (id) {
+    THIN.push(/^(quads|ham|add|glute|calves)/.test(id) ? -.62 : /^(abs|obl|erec)/.test(id) ? -.5 : -.8);
+    FULL.push(/^lats/.test(id) ? .84 : /^chest/.test(id) ? 1.1 : /^delt/.test(id) ? 1.22 : /^(bi|brach|tri)/.test(id) ? 1.16 : /^(quads|ham)/.test(id) ? 1.1 : 1);
+  });
+  // 온몸의 평균도 조금 섞어요: 한 곳만 한 사람이 풍선처럼 되지 않게. 한 덩어리인 근육끼리는 크기를 서로 나눠 가져요(색은 제 것). 안 그러면 가슴 가운데만 솟아 턱이 져요
+  var MATES = [[/^(lats_u|rota|rhom|traps_m)/, .4], [/^chest/, .8], [/^lats/, .7], [/^traps/, .5], [/^delt/, .35], [/^tri/, .5], [/^fore/, .5], [/^abs/, .4], [/^glute/, .5], [/^quads/, .45], [/^calves/, .5]].map(function (g) { return [IDS.map(function (id, i) { return g[0].test(id) ? i : -1; }).filter(function (i) { return i >= 0; }), g[1]]; });
+  function heat(t, s) { // 셰이더의 heat()와 같은 색을 화면 글자 쪽에서도. s = 0~20
+    var k = s < 4 ? 0 : s < 10 ? 1 : 2, f = Math.min(1, [s / 4, (s - 4) / 6, (s - 10) / 10][k]), a = LOOK[t].lv[k], b = LOOK[t].lv[k + 1];
+    return 'rgb(' + [1, 3, 5].map(function (i) { var x = parseInt(a.substr(i, 2), 16), y = parseInt(b.substr(i, 2), 16); return Math.round(x + (y - x) * f); }).join(',') + ')';
+  }
   var M = null;
   function load(b64) {
     if (M) return Promise.resolve();
@@ -46,21 +58,22 @@
     return { K: K, pos: twin(h.pos, 3, true), nor: twin(h.nor, 3, true), dir: twin(h.dir, 4, true), info: twin(h.info, 4), idx: twin(h.idx, 8), ci: twin(h.ci, 4), cw: twin(h.cw, 4), ext: twin(h.ext, 4), I: I, T: T, W: W, H: H };
   }
   var VERT_DECL = [
-    'attribute vec4 aDir, aInfo, aIa, aIb, aCi, aCw, aExt; uniform highp isampler2D uTex; uniform float uGrow[' + N + ']; uniform float uSets[' + N + ']; uniform vec2 uOpen;',
+    'attribute vec4 aDir, aInfo, aIa, aIb, aCi, aCw, aExt; uniform highp isampler2D uTex; uniform vec3 uM[' + N + ']; uniform vec3 uOpen;',
     'varying vec4 vInfo; varying vec4 vMus; varying vec3 vO; varying float vId;',
     'vec3 gPos;',
-    'float amt(float f){ return -0.32 + 1.32 * f; }',
     'void swing(inout vec3 p, inout vec3 n, vec2 c, float a){ float C = cos(a), S = sin(a); vec2 q = p.xy - c; p.xy = c + vec2(q.x*C - q.y*S, q.x*S + q.y*C); n.xy = vec2(n.x*C - n.y*S, n.x*S + n.y*C); }'].join('\n');
   var VERT_BODY = [
     'vec3 objectNormal = normalize(normal); { int id = gl_VertexID * KK; float d = 0.0; vec3 g = vec3(0.0);',
-    'for (int k = 0; k < KK; k++) { int t = id + k; ivec4 e = texelFetch(uTex, ivec2(t & 2047, t >> 11), 0); float ix = k < 4 ? aIa[k] : aIb[k - 4]; float h = amt(uGrow[int(ix + 0.5)]);',
+    'for (int k = 0; k < KK; k++) { int t = id + k; ivec4 e = texelFetch(uTex, ivec2(t & 2047, t >> 11), 0); float ix = k < 4 ? aIa[k] : aIb[k - 4]; float h = uM[int(ix + 0.5)].z;',
     'd += float(e.w) * h / 5e5; g += vec3(e.xyz) * h / 4096.0; }',
     'vec3 dir = normalize(aDir.xyz + vec3(1e-6)); gPos = position * 2.0 + dir * d; if (position.x == 0.0) gPos.x = 0.0;',
     'objectNormal = normalize(objectNormal - g);',
     'float sg = gPos.x < 0.0 || (gPos.x == 0.0 && dir.x < 0.0) ? -1.0 : 1.0; vec3 p = vec3(gPos.x * sg, gPos.yz), n = vec3(objectNormal.x * sg, objectNormal.yz);',
-    'swing(p, n, vec2(0.185, 1.43), uOpen.x * aExt.x); swing(p, n, vec2(0.085, 0.93), uOpen.y * aExt.y);',
+    // 등과 어깨가 크면 윗몸이 옆으로 넓어져요. 팔은 통째로 따라가요
+    'float bq = smoothstep(1.03, 1.24, p.y) * (1.0 - smoothstep(1.40, 1.52, p.y)) * smoothstep(0.03, 0.15, p.x); p.x += uOpen.z * max(bq, aExt.x);',
+    'swing(p, n, vec2(0.185 + uOpen.z, 1.43), uOpen.x * aExt.x); swing(p, n, vec2(0.085, 0.93), uOpen.y * aExt.y);',
     'gPos = vec3(p.x * sg, p.yz); objectNormal = vec3(n.x * sg, n.yz); }',
-    'float se = 0.0, gr = 0.0; for (int k = 0; k < 4; k++) { int m = int(aCi[k] + 0.5); se += aCw[k] * uSets[m]; gr += aCw[k] * uGrow[m]; }',
+    'float se = 0.0, gr = 0.0; for (int k = 0; k < 4; k++) { int m = int(aCi[k] + 0.5); se += aCw[k] * uM[m].x; gr += aCw[k] * uM[m].y; }',
     'vId = aExt.w * 255.0; vMus = vec4(se, gr, aExt.z, vId > 31.5 ? 0.0 : 1.0); vInfo = vec4(aInfo.xy * 0.0546113, aInfo.zw * vec2(1.0, 2.0)); vO = position * 2.0;'].join('\n');
 
   function create(box, opts) {
@@ -76,14 +89,14 @@
     var a8 = new THREE.InterleavedBuffer(M.idx, 8); g.setAttribute('aIa', new THREE.InterleavedBufferAttribute(a8, 4, 0)); g.setAttribute('aIb', new THREE.InterleavedBufferAttribute(a8, 4, 4));
     at('aCi', M.ci, 4, false); at('aCw', M.cw, 4, true); at('aExt', M.ext, 4, true); g.setIndex(new THREE.BufferAttribute(M.I, 1));
     var tex = new THREE.DataTexture(M.T, M.W, M.H, THREE.RGBAIntegerFormat, THREE.ShortType); tex.internalFormat = 'RGBA16I'; tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.unpackAlignment = 1; tex.needsUpdate = true;
-    var U = { uTex: { value: tex }, uGrow: { value: new Float32Array(N) }, uSets: { value: new Float32Array(N) }, uOpen: { value: new THREE.Vector2() }, uLv: { value: [0, 0, 0, 0].map(function () { return new THREE.Color(); }) }, uBase: { value: new THREE.Color() }, uSeam: { value: new THREE.Color() }, uDimC: { value: new THREE.Color() }, uSel: { value: -1 }, uDim: { value: 0 } };
+    var U = { uTex: { value: tex }, uM: { value: new Float32Array(N * 3) }, uOpen: { value: new THREE.Vector3() }, uLv: { value: [0, 0, 0, 0].map(function () { return new THREE.Color(); }) }, uBase: { value: new THREE.Color() }, uSeam: { value: new THREE.Color() }, uDimC: { value: new THREE.Color() }, uMask: { value: 0 }, uEdge: { value: 0 }, uDim: { value: 0 } };
     var mat = new THREE.MeshStandardMaterial({ roughness: .6, metalness: 0 });
     function vert(s) { return s.replace('#include <common>', '#include <common>\n' + VERT_DECL).replace('#include <beginnormal_vertex>', VERT_BODY.replace(/KK/g, M.K)).replace('#include <begin_vertex>', 'vec3 transformed = gPos;'); }
     mat.onBeforeCompile = function (s) {
       Object.assign(s.uniforms, U); s.vertexShader = vert(s.vertexShader);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', [
         '#include <common>',
-        'varying vec4 vInfo, vMus; varying vec3 vO; varying float vId; uniform vec3 uLv[4], uBase, uSeam, uDimC; uniform float uSel, uDim;',
+        'varying vec4 vInfo, vMus; varying vec3 vO; varying float vId; uniform vec3 uLv[4], uBase, uSeam, uDimC; uniform highp int uMask; uniform float uEdge, uDim;',
         'float gR, gB, gSel;',
         'vec3 heat(float s){ return s < 4.0 ? mix(uLv[0], uLv[1], s / 4.0) : s < 10.0 ? mix(uLv[1], uLv[2], (s - 4.0) / 6.0) : mix(uLv[2], uLv[3], min(1.0, (s - 10.0) / 10.0)); }',
         'vec3 bump(vec3 n, float h){ vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, n), r2 = cross(n, sx); float d = dot(sx, r1); vec3 q = sign(d) * (dFdx(h) * r1 + dFdy(h) * r2); return normalize(abs(d) * n - q); }'].join('\n'))
@@ -100,13 +113,13 @@
           'float px = fwidth(vInfo.x), pi = fwidth(vInfo.y);',
           'float seam = 1.0 - smoothstep(0.0007, 0.0018 + px, vInfo.x), sin2 = (1.0 - smoothstep(0.0004, 0.0012 + pi, vInfo.y)) * mus;',
           'c = mix(c, uSeam, max(seam * mix(0.42, 0.80, gr), sin2 * 0.16));',
-          'gSel = uSel < -0.5 ? 0.0 : 1.0 - step(0.5, abs(vId - uSel)); float sh = uSel < -0.5 ? 0.0 : uDim * (1.0 - gSel);',
+          'int vi = int(vId + 0.5); gSel = vi < 32 && (uMask >> vi & 1) == 1 ? 1.0 : 0.0; float sh = uMask == 0 ? 0.0 : uDim * (1.0 - gSel);',
           'c = mix(c, mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), uDimC, 0.65), sh * 0.72); gR = mix(0.78, mix(0.64, 0.47, gr), mus * (1.0 - sh)); diffuseColor.rgb = c;'].join('\n'))
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gR;')
         .replace('#include <normal_fragment_maps>', 'if (gB > 0.0) normal = bump(normal, gB);')
         .replace('#include <opaque_fragment>', [
           'float fr = 1.0 - abs(dot(normal, normalize(vViewPosition))); outgoingLight += c * mus * 0.35 * fr * fr;',
-          'outgoingLight *= 1.0 + 0.18 * gSel * uDim; outgoingLight = mix(outgoingLight, vec3(1.0), gSel * uDim * (1.0 - smoothstep(0.0022, 0.0026 + pi, vInfo.y)));',
+          'outgoingLight *= 1.0 + 0.18 * gSel * uDim; outgoingLight = mix(outgoingLight, vec3(1.0), gSel * uEdge * uDim * (1.0 - smoothstep(0.0022, 0.0026 + pi, vInfo.y)));',
           '#include <opaque_fragment>'].join('\n'));
     };
     var mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; fig.add(mesh);
@@ -116,9 +129,18 @@
       s.fragmentShader = 'varying float vId; void main(){ gl_FragColor = vec4(vId / 255.0, 1.0, 0.0, 1.0); }';
     };
     var rt = new THREE.WebGLRenderTarget(9, 9), px = new Uint8Array(9 * 9 * 4);
-    var W = 0, H = 0, yaw = opts.yaw == null ? -.36 : opts.yaw, theme = opts.theme || 'dark', raf = 0, need = false, goal = null, vy = 0, last = 0, sel = -1, sdim = 0, gone = false, seen = true;
-    var CY = .905, SPAN = 1.90;
-    function place() { cam.aspect = W / H; var d = Math.max(SPAN, .98 / cam.aspect) / 2 / Math.tan(cam.fov * Math.PI / 360); cam.position.set(0, CY + .12, d); cam.lookAt(0, CY, 0); cam.updateProjectionMatrix(); }
+    var W = 0, H = 0, yaw = opts.yaw == null ? -.36 : opts.yaw, theme = opts.theme || 'dark', raf = 0, need = false, goal = null, vy = 0, last = 0, sel = 0, sdim = 0, gone = false, seen = true;
+    /* 보이는 창: Z = 확대(1~4), ox·oy = 확대하기 전 화면에서 왼쪽 위 점, ins = 아래에서 비켜 줄 높이(자세히 칸).
+       카메라의 창만 바꿔 다시 그리므로 크게 봐도 또렷해요 */
+    var Z = 1, ox = 0, oy = 0, ins = 0, insTo = 0, home = false, big = false;
+    function place() { cam.aspect = W / H; var d = Math.max(SPAN, WIDE / cam.aspect) / 2 / Math.tan(cam.fov * Math.PI / 360); cam.position.set(0, CY + .12, d); cam.lookAt(0, CY, 0); cam.updateProjectionMatrix(); view(); }
+    function zoom() { return (H - ins) / H * Z; }
+    function view() {
+      var s = zoom(), w = W / s, b = Z > 1.01; ox = w >= W ? (W - w) / 2 : Math.max(0, Math.min(W - w, ox)); oy = Math.max(0, Math.min(H - H / Z, oy)); cam.setViewOffset(W, H, ox, oy, w, H / s);
+      var m = b ? 'linear-gradient(#000 calc(100% - ' + (ins + 28).toFixed(0) + 'px),transparent calc(100% - ' + ins.toFixed(0) + 'px))' : ''; if (el.style.maskImage !== m) el.style.maskImage = m;
+      if (b !== big) { big = b; box.classList.toggle('big', b); }
+    }
+    function zoomAt(z, cx, cy, x, y) { Z = Math.max(1, Math.min(4, z)); var s = zoom(); ox = cx - x / s; oy = cy - y / s; view(); kick(); } // 몸의 점(cx, cy)이 손가락 사이(x, y)에 그대로
     function draw() { need = false; fig.rotation.y = yaw; R.render(sc, cam); me.frames++; }
     function kick() { need = true; if (!raf && !gone && seen && !document.hidden && W) raf = requestAnimationFrame(tick); }
     function tick(t) {
@@ -126,44 +148,70 @@
       if (me.before && me.before(t)) go = true;
       if (goal !== null) { var k = 1 - Math.exp(-dt * 8); yaw += (goal - yaw) * k; if (Math.abs(goal - yaw) < .003) { yaw = goal; goal = null; } else go = true; need = true; if (me.onTurn) me.onTurn(); }
       else if (!down && Math.abs(vy) > .03) { yaw += vy * dt; vy *= Math.exp(-dt * 3.4); go = need = true; if (me.onTurn) me.onTurn(); }
-      var want = sel < 0 ? 0 : 1; if (Math.abs(want - sdim) > .01) { sdim += (want - sdim) * (1 - Math.exp(-dt * 14)); go = need = true; } else sdim = want; U.uDim.value = sdim;
+      if (home) { var h = 1 - Math.exp(-dt * 13); Z += (1 - Z) * h; ox += (0 - ox) * h; oy += (0 - oy) * h; if (Z < 1.004) { Z = 1; home = false; } else go = true; need = true; view(); }
+      if (ins !== insTo) { ins += (insTo - ins) * (1 - Math.exp(-dt * 13)); if (Math.abs(insTo - ins) < .5) ins = insTo; else go = true; need = true; view(); }
+      var want = sel ? 1 : 0; if (Math.abs(want - sdim) > .01) { sdim += (want - sdim) * (1 - Math.exp(-dt * 14)); go = need = true; } else sdim = want; U.uDim.value = sdim;
       if (need) draw(); me.js = performance.now() - t0; if (go) kick(); else last = 0;
     }
     function resize() { var w = box.clientWidth, h = box.clientHeight; if (gone || !w || !h || (w === W && h === H)) return; W = w; H = h; R.setSize(w, h, false); place(); draw(); }
-    var down = null;
-    el.addEventListener('pointerdown', function (e) { if (down || (e.pointerType === 'mouse' && e.button)) return; down = { id: e.pointerId, x: e.clientX, y: e.clientY, m: 0, t: e.timeStamp, l: e.timeStamp }; goal = null; vy = 0; try { el.setPointerCapture(e.pointerId); } catch (x) { } });
-    el.addEventListener('pointermove', function (e) {
-      if (!down || e.pointerId !== down.id) return; var dx = e.clientX - down.x; down.m = Math.max(down.m, Math.abs(dx), Math.abs(e.clientY - down.y)); if (down.m < 7) return;
-      if (!down.on) { down.on = 1; dx = 0; } down.x = e.clientX; var a = dx * .0105, dt = Math.max(.004, (e.timeStamp - down.l) / 1000); down.l = e.timeStamp; yaw += a; vy = Math.max(-8, Math.min(8, vy * .6 + a / dt * .4)); if (me.onTurn) me.onTurn(); kick();
+    /* 한 손가락 = 돌리기, 두 손가락 = 확대와 옮기기, 확대한 채 두 번 톡 = 처음 크기. 위아래로 미는 한 손가락은 화면의 몫 */
+    var down = null, two = null, tap = null, pts = {};
+    function here(e) { var r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+    function pair() { var k = Object.keys(pts), a = pts[k[0]], b = pts[k[1]]; return k.length < 2 ? null : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(24, Math.hypot(a.x - b.x, a.y - b.y)) }; }
+    function grip(e, moved) { return { id: e.pointerId, x: e.clientX, y: e.clientY, m: moved ? 99 : 0, on: moved ? 1 : 0, t: e.timeStamp, l: e.timeStamp }; }
+    el.addEventListener('pointerdown', function (e) {
+      if ((e.pointerType === 'mouse' && e.button) || Object.keys(pts).length > 1) return; pts[e.pointerId] = here(e); pts[e.pointerId].e = e; goal = null; vy = 0; home = false; try { el.setPointerCapture(e.pointerId); } catch (x) { }
+      var q = pair(); if (q) { var s = zoom(); down = null; tap = null; two = { d: q.d, z: Z, x: ox + q.x / s, y: oy + q.y / s }; } else down = grip(e);
     });
-    function up(e) { if (!down || e.pointerId !== down.id) return; var d = down; down = null; if (e.type === 'pointercancel') { vy = 0; return; } if (d.m < 7) { vy = 0; if (e.timeStamp - d.t < 700 && me.onPick) me.onPick(pick(e.clientX, e.clientY)); } else if (e.timeStamp - d.l > 90) vy = 0; kick(); }
+    el.addEventListener('pointermove', function (e) {
+      if (!pts[e.pointerId]) return; pts[e.pointerId] = here(e); pts[e.pointerId].e = e;
+      if (two) { var q = pair(); zoomAt(two.z * q.d / two.d, two.x, two.y, q.x, q.y); return; }
+      if (!down || e.pointerId !== down.id) return; var dx = e.clientX - down.x; down.m = Math.max(down.m, Math.abs(dx), Math.abs(e.clientY - down.y)); if (down.m < 7) return;
+      if (!down.on) { down.on = 1; dx = 0; } down.x = e.clientX; var a = dx * .0105 / Math.pow(Z, .6), dt = Math.max(.004, (e.timeStamp - down.l) / 1000); down.l = e.timeStamp; yaw += a; vy = Math.max(-8, Math.min(8, vy * .6 + a / dt * .4)); if (me.onTurn) me.onTurn(); kick();
+    });
+    function up(e) {
+      if (!pts[e.pointerId]) return; delete pts[e.pointerId];
+      if (two) { two = null; if (Z < 1.06) home = Z > 1; var k = Object.keys(pts)[0]; if (k) down = grip(pts[k].e, true); kick(); return; } // 남은 손가락은 이어서 돌려요
+      if (!down || e.pointerId !== down.id) return; var d = down; down = null; if (e.type === 'pointercancel') { vy = 0; return; }
+      if (d.m < 7) {
+        vy = 0; if (e.timeStamp - d.t > 700) return; var l = tap; tap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+        if (l && Z > 1.01 && e.timeStamp - l.t < 350 && Math.hypot(l.x - tap.x, l.y - tap.y) < 32) { tap = null; me.whole(); if (me.onTwice) me.onTwice(); } else if (me.onPick) me.onPick(pick(e.clientX, e.clientY));
+      } else if (e.timeStamp - d.l > 90) vy = 0; kick();
+    }
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    function hold(e) { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); } // 두 손가락은 화면을 밀지 않아요
+    el.addEventListener('touchstart', hold, { passive: false }); el.addEventListener('touchmove', hold, { passive: false });
+    el.addEventListener('wheel', function (e) { if (!e.ctrlKey) return; e.preventDefault(); var p = here(e), s = zoom(); home = false; zoomAt(Z * Math.exp(-e.deltaY * .01), ox + p.x / s, oy + p.y / s, p.x, p.y); }, { passive: false });
     el.addEventListener('webglcontextlost', function (e) { e.preventDefault(); }, on); el.addEventListener('webglcontextrestored', kick, on);
     document.addEventListener('visibilitychange', function () { if (document.hidden) { if (raf) cancelAnimationFrame(raf); raf = 0; } else { last = 0; kick(); } }, on);
     var eye = new IntersectionObserver(function (a) { seen = a[a.length - 1].isIntersecting; last = 0; if (seen) kick(); else if (raf) { cancelAnimationFrame(raf); raf = 0; } }); eye.observe(el);
     var fit = new ResizeObserver(resize); fit.observe(box);
     function pick(x, y) {
-      var r = el.getBoundingClientRect(), S = 27; fig.rotation.y = yaw; cam.setViewOffset(r.width, r.height, x - r.left - S / 2, y - r.top - S / 2, S, S);
-      mesh.material = pm; R.setRenderTarget(rt); R.clear(); R.render(sc, cam); R.readRenderTargetPixels(rt, 0, 0, 9, 9, px); R.setRenderTarget(null); mesh.material = mat; cam.clearViewOffset(); place();
+      var r = el.getBoundingClientRect(), s = zoom(), S = 27 / s; fig.rotation.y = yaw; cam.setViewOffset(W, H, ox + (x - r.left) / s - S / 2, oy + (y - r.top) / s - S / 2, S, S);
+      mesh.material = pm; R.setRenderTarget(rt); R.clear(); R.render(sc, cam); R.readRenderTargetPixels(rt, 0, 0, 9, 9, px); R.setRenderTarget(null); mesh.material = mat; view();
       var b = 99, id = -1; for (var i = 0; i < 81; i++) { if (px[i * 4 + 1] < 128 || px[i * 4] >= N) continue; var d = Math.hypot(i % 9 - 4, (i / 9 | 0) - 4); if (d < b) { b = d; id = px[i * 4]; } }
       kick(); return id;
     }
     var me = {
-      frames: 0, js: 0, onPick: opts.onPick, onTurn: opts.onTurn, before: opts.before, kick: kick, pick: pick, el: el,
-      /* sets, grow: 근육 32개. grow 0 = 안 키운 몸, 1 = 다 큰 몸 */
+      frames: 0, js: 0, onPick: opts.onPick, onTurn: opts.onTurn, onTwice: opts.onTwice, before: opts.before, kick: kick, pick: pick, el: el,
+      /* sets = 색(0~20), grow = 크기. 근육 32개. grow 0 = 안 키운 몸, 1 = 다 큰 몸 */
       set: function (sets, grow) {
-        U.uSets.value.set(sets); U.uGrow.value.set(grow); var a = grow;
-        U.uOpen.value.set(.085 + .13 * (a[7] * .6 + a[8] * .4) + .05 * a[12], .006 + .05 * (a[26] * .5 + a[29] * .5)); kick();
+        var u = U.uM.value, a = Array.from(grow); MATES.forEach(function (g) { var t = 0; g[0].forEach(function (i) { t += a[i] / g[0].length; }); g[0].forEach(function (i) { a[i] += (t - a[i]) * g[1]; }); }); var all = a.reduce(function (x, y) { return x + y; }, 0) / N; a = a.map(function (x) { return x * .82 + all * .18; }); for (var i = 0; i < N; i++) { u[i * 3] = sets[i]; u[i * 3 + 1] = a[i]; u[i * 3 + 2] = THIN[i] + (FULL[i] - THIN[i]) * a[i]; }
+        U.uOpen.value.set(OPEN[0] + OPEN[1] * (a[7] * .6 + a[8] * .4) + OPEN[2] * a[12], OPEN[3] + OPEN[4] * (a[26] * .5 + a[29] * .5), BROAD * ((a[7] + a[8]) * .35 + a[12] * .3) - .006); kick();
       },
-      select: function (i) { sel = i; if (i >= 0) U.uSel.value = i; kick(); },
+      /* i = 근육 번호, 번호 여럿(한 부위), -1 = 놓기 */
+      select: function (i) { var a = typeof i === 'number' ? i < 0 ? [] : [i] : i; sel = 0; a.forEach(function (k) { sel |= 1 << k; }); if (sel) { U.uMask.value = sel; U.uEdge.value = a.length > 1 ? 0 : 1; } kick(); },
+      whole: function () { if (Z > 1) { home = true; kick(); } }, room: function (px, now) { insTo = px; if (now) { ins = px; if (W) view(); } kick(); },
+      zoom: function () { return { z: Z, x: ox, y: oy, room: ins }; }, zoomAt: function (z, x, y) { var s = zoom(); zoomAt(z, ox + x / s, oy + y / s, x, y); },
+      pose: function (y) { yaw = y; goal = null; vy = 0; kick(); },
       theme: function (t) { theme = t; var L = LOOK[t]; L.lv.forEach(function (c, i) { U.uLv.value[i].set(c); }); U.uBase.value.set(L.base); U.uSeam.value.set(L.line); U.uDimC.value.set(L.dim); hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2]; key.intensity = L.key; fill.intensity = L.fill; rim.intensity = L.rim; rim2.intensity = L.rim * .7; kick(); },
       face: function () { return Math.cos(yaw) >= 0 ? 'front' : 'back'; },
       turn: function (back, now) { var t = back ? Math.PI + .30 : -.30; t += Math.round((yaw - t) / 6.283185) * 6.283185; vy = 0; if (now) { yaw = t; goal = null; } else goal = t; kick(); },
-      yaw: function () { return yaw; }, look: function () { return theme; }, sel: function () { return sel; }, now: function () { return { sets: Array.from(U.uSets.value), grow: Array.from(U.uGrow.value) }; },
+      yaw: function () { return yaw; }, look: function () { return theme; }, sel: function () { return IDS.filter(function (x, i) { return sel >> i & 1; }); }, now: function () { var u = Array.from(U.uM.value), f = function (k) { return u.filter(function (v, i) { return i % 3 === k; }); }; return { sets: f(0), grow: f(1) }; },
       dispose: function () { if (gone) return; gone = true; if (raf) cancelAnimationFrame(raf); raf = 0; off.abort(); eye.disconnect(); fit.disconnect(); g.dispose(); mat.dispose(); pm.dispose(); tex.dispose(); rt.dispose(); R.dispose(); R.forceContextLoss(); el.remove(); }
     };
     me.theme(theme); resize(); return me;
   }
-  var api = { load: load, create: create, unfold: unfold, IDS: IDS, LOOK: LOOK, get ready() { return !!M; } };
+  var api = { load: load, create: create, unfold: unfold, IDS: IDS, LOOK: LOOK, heat: heat, THIN: THIN, FULL: FULL, OPEN: OPEN, get ready() { return !!M; } };
   if (typeof window !== 'undefined') window.GymGrown = api; if (typeof module !== 'undefined') module.exports = api;
 })();

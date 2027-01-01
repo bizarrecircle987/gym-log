@@ -14,6 +14,15 @@ function median(v) { v = v.slice().sort(function (a, b) { return a - b; }); var 
 var CUT = [.8, 1.12, 1.3], HARD = ['쉬는 날이에요', '평소보다 가벼웠어요', '평소만큼 했어요', '평소보다 힘들었어요', '아주 힘든 날이었어요'];
 var USED = ['', '조금', '같이', '주로'];          // 이날 한 것끼리 견준 순서
 
+/* 몸 화면의 부위. 이 차례가 비슷할 때의 차례, 하체에는 둔근도 */
+var GROWN = [['가슴'], ['등'], ['하체', '둔근'], ['어깨'], ['팔'], ['복근']].map(function (g) { return { name: g[0], groups: g, ids: D.MUSCLES.map(function (m, i) { return g.indexOf(m.group) >= 0 ? i : -1; }).filter(function (i) { return i >= 0; }) }; });
+var FULL = 14; // 한 주에 이만큼 하면 다 큰 몸, 가장 붉은 색
+/* 많이 한 부위부터. 남은 것 가운데 가장 많은 것과 10% 안이면 비슷한 것으로 보고 위의 차례를 따라요 */
+function order(p) {
+  var a = p.map(function (v, i) { return i; }), out = [];
+  while (a.length) { var m = Math.max.apply(null, a.map(function (i) { return p[i]; })), k = a.filter(function (i) { return p[i] >= m * .9; })[0]; out.push(k); a.splice(a.indexOf(k), 1); }
+  return out;
+}
 /* 이름 줄이기. 한 부위를 다 쓰면 부위 이름('가슴'), '상부 승모'처럼 끝말이 같은 것 몇은 '상부·중앙 승모' */
 var FAM = [['가슴', 'chest_upper chest_mid chest_lower'], ['복근', 'abs_upper abs_lower'], ['승모', 'traps_upper traps_mid traps_lower'], ['광배', 'lats_upper lats_lower'], ['삼각근', 'delt_front delt_side delt_rear'], ['삼두', 'triceps_long triceps_lateral'], ['전완', 'forearm_flexors forearm_extensors'], ['둔근', 'glute_max glute_med'], ['대퇴사두', 'quads_rectus quads_lateral quads_medial'], ['종아리', 'calves_gastro calves_soleus']]
   .map(function (f) { return [f[0], f[1].split(' ').map(function (id) { return MU[id].name; })]; });
@@ -73,28 +82,29 @@ function make(sets, o) {
     var use = same.length >= 3 ? same : near.length >= 4 ? near : null, u = use ? median(use.map(function (x) { return load(x).sum; })) : 0, r = u ? load(d).sum / u : 1;
     return (c.hard[d] = { l: !u ? 2 : grade(r), r: r, part: part, base: !use ? '' : use === same ? 'part' : 'all' });
   }
-  /* 몸 화면: 한 세트는 그 운동이 근육을 쓰는 만큼(data.js의 muscles)으로 세요. 근육 차례는 D.MUSCLES.
-     mem(d) = 옅어지는 기억: 매주 v세트를 이어 가면 v, 두 주 쉬면 절반. 색과 크기가 이 값 하나를 따라요
-     avg(d) = 그날까지 4주 동안 한 주에 몇 세트(숫자). 기록이 4주가 안 되면 있는 만큼으로 나눠요
-     날짜는 모두 날 번호(T.dayNo). first = 첫 기록, 없으면 null. old(d) = 한 달 전과 견줄 만한지 */
+  /* 몸 화면: 기간을 시작한 뒤로 한 세트 수. 부위 = 그 부위 운동을 몇 세트 했는지(운동 하나는 한 부위, 세트 하나는 1),
+     근육 = 그 운동이 근육을 쓰는 만큼(data.js의 muscles)으로 더한 것, 근육 차례는 D.MUSCLES. 날짜는 모두 날 번호(T.dayNo).
+     since(a) = a 다음 날부터: at(d) → {m: 근육 32개, p: 부위 6개}, d는 이어진 수(날 사이는 m만 이어서), top(d, i) = 근육 i의 수를 이룬 운동마다의 몫
+     power(n, 날수) = 색과 크기 0~1. 한 주 FULL세트씩 했으면 1. 기간이 달라도 같은 잣대 */
   function grown() {
     if (c.grown) return c.grown;
-    var n = D.MUSCLES.length, at = {}, pos = {}, zero = new Float32Array(n), last = T.dayNo(TODAY), first = null, day = {}, mems = [], k = Math.exp(-1 / 21);
+    var n = D.MUSCLES.length, pos = {}, last = T.dayNo(TODAY), first = null, day = {}, runs = {};
     D.MUSCLES.forEach(function (m, i) { pos[m.id] = i; });
-    sets.forEach(function (s) {
-      var m = D.byId(s.ex).muscles, d = T.dayNo(s.date), id, v; if (d > last) return;
-      for (id in m) if (m[id] > 0 && id in pos) { v = at[d] = at[d] || new Float32Array(n); v[pos[id]] += m[id]; (day[d] = day[d] || []).push([s.ex, pos[id], m[id]]); if (first === null || d < first) first = d; }
-    });
-    var from = first === null ? last : Math.max(first, last - 900); // 그보다 앞은 다 옅어져서 안 보여요
-    for (var d = from, x = zero; first !== null && d <= last; d++) { x = x.map(function (v, i) { return v * k + (at[d] ? at[d][i] * 7 : 0) * (1 - k); }); mems.push(x); }
-    var avgs = {}, weeks = function (d) { return Math.max(7, Math.min(28, d - first + 1)) / 7; };
-    return (c.grown = {
-      first: first, last: last,
-      mem: function (d) { if (first === null || d < from) return zero; var f = 1 - Math.pow(k, Math.max(7, d - first + 1)); return mems[Math.min(d, last) - from].map(function (v) { return v / f; }); },
-      avg: function (d) { if (avgs[d]) return avgs[d]; var w = new Float32Array(n), q = weeks(d); for (var j = d - 27; j <= d; j++) if (at[j]) for (var i = 0; i < n; i++) w[i] += at[j][i] / q; return (avgs[d] = w); },
-      old: function (d) { return first !== null && d - 28 - first >= 6; },
-      top: function (d, i) { var m = {}, sum = 0; for (var j = d - 27; j <= d; j++) (day[j] || []).forEach(function (x) { if (x[1] === i) { m[x[0]] = (m[x[0]] || 0) + x[2]; sum += x[2]; } }); return Object.keys(m).sort(function (a, b) { return m[b] - m[a]; }).map(function (ex) { return { ex: ex, share: m[ex] / sum }; }); }
-    });
+    sets.forEach(function (s) { var d = T.dayNo(s.date); if (d > last) return; (day[d] = day[d] || []).push(D.byId(s.ex)); if (first === null || d < first) first = d; });
+    function since(a) {
+      if (runs[a]) return runs[a];
+      var M = [new Float32Array(n)], P = [GROWN.map(function () { return 0; })];
+      for (var d = a + 1; d <= last; d++) {
+        var x = day[d], m = M[M.length - 1], p = P[P.length - 1];
+        if (x) { m = m.slice(); p = p.slice(); x.forEach(function (e) { for (var id in e.muscles) if (id in pos) m[pos[id]] += +e.muscles[id] || 0; for (var i = 0; i < p.length; i++) if (GROWN[i].groups.indexOf(e.group) >= 0) p[i]++; }); }
+        M.push(m); P.push(p);
+      }
+      return (runs[a] = {
+        at: function (d) { var i = Math.max(0, Math.min(M.length - 1, d - a)), k = Math.floor(i), f = i - k, u = M[k], v = M[k + 1]; return { m: f > 1e-6 && u !== v ? u.map(function (x, j) { return x + (v[j] - x) * f; }) : u, p: P[k] }; },
+        top: function (d, i) { var m = {}; for (var j = a + 1; j <= d; j++) (day[j] || []).forEach(function (e) { var w = +e.muscles[D.MUSCLES[i].id] || 0; if (w > 0) m[e.id] = (m[e.id] || 0) + w; }); return Object.keys(m).sort(function (x, y) { return m[y] - m[x]; }).map(function (ex) { return { ex: ex, sets: m[ex] }; }); }
+      });
+    }
+    return (c.grown = { first: first, last: last, since: since, power: function (n, days) { return Math.min(1, n / (FULL * Math.max(1, days / 7))); } });
   }
   function grade(r) { return r < CUT[0] ? 1 : r < CUT[1] ? 2 : r < CUT[2] ? 3 : 4; }
   function main(d) { c.main = c.main || {}; return c.main[d] || (c.main[d] = label(d)[0]); }
@@ -123,6 +133,6 @@ function blocks(sets) {
   });
   return out;
 }
-var api = { make: make, period: period, blocks: blocks, byTier: byTier, HARD: HARD, CUT: CUT, USED: USED, ko: ko, n1: n1, n0: n0, kg: kgs, secs: secs };
+var api = { make: make, GROWN: GROWN, FULL: FULL, order: order, period: period, blocks: blocks, byTier: byTier, HARD: HARD, CUT: CUT, USED: USED, ko: ko, n1: n1, n0: n0, kg: kgs, secs: secs };
 root.GymCalc = api; if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

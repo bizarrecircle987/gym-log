@@ -763,10 +763,10 @@ const iron = (() => {
   };
 })();
 /* 바벨 손짓. 꾹 누르기(holdable)와 한곳에 있어요: 원판 위는 여기, 운동 이름·봉·날짜는 holdable.
-   왼쪽으로 밀기 = 한 세트 꽂기, 오른쪽 = 마지막 원판 빼기(한 것도), 원판을 꾹 누른 채 옆으로 = 그 원판의 횟수, 위아래 = 무게, 그대로 떼면 지우기·고치기 창.
+   왼쪽으로 밀기 = 한 세트 꽂기, 오른쪽 = 마지막 원판 빼기(한 것도), 원판을 꾹 누른 채 옆으로 = 그 원판의 횟수, 위아래 = 무게(한 번에 둘 다), 그대로 떼면 지우기·고치기 창.
    한 것도 예정도 같아요(한 것은 조금 더 눌러야 들려요). 들리기 전에 움직이면 화면 넘기기. 헷갈리면 언제나 화면 넘기기가 이겨요.
    손을 떼기 전에는 아무것도 저장하지 않아요. 그래서 끊기면(취소) 원래대로. 그동안 다른 그리기는 미뤄요 */
-const HAND = [['s', '왼쪽으로 밀면 한 세트가 들어가요'], ['h', '원판을 꾹 누른 채 옆으로 끌면 횟수예요'], ['k', '꾹 누른 채 위아래로 끌면 무게예요'], ['x', '끝낸 원판을 다시 누르면 안 한 것이 돼요']]; let handMem = '';
+const HAND = [['s', '왼쪽으로 밀면 한 세트가 들어가요'], ['h', '원판을 꾹 누른 채 옆으로 끌면 횟수예요'], ['k', '꾹 누른 채 위아래로 끌면 무게도 함께 바뀌어요'], ['x', '끝낸 원판을 다시 누르면 안 한 것이 돼요']]; let handMem = '';
 const handDid = () => { try { return localStorage.getItem('gym.hand') || handMem; } catch { return handMem; } };
 const handSet = k => { const h = handDid(); if (!h.includes(k)) { handMem = h + k; try { localStorage.setItem('gym.hand', handMem); } catch { } } };
 const handTip = () => HAND.find(([k]) => !handDid().includes(k) && (k !== 'x' || day === today() && S.sets.some(s => s.date === day)))?.[1].replace('원판', isDb(D.byId(bigOf(day))) ? '덤벨' : '원판') || (tipDone() ? '' : '이름을 누르면 쓰는 근육을 봐요');
@@ -779,75 +779,72 @@ const bars = (() => {
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), put = (el, o) => { for (const k in o) el.style.setProperty('--' + k, o[k]); };
   const setsOf = h => h.r.qs.map((q, i) => i === h.i ? { ...shape(q.x), ...h.v } : q.x);
 
-  // ── 손가락 위 숫자. 바꾸는 원판도 손가락도 가리지 않아요: 위 → 옆 → 작게 위 → 작게 옆. 운동 이름과 겹치면 이름이 비켜요
-  function readout(h, cap, big, small, cls) {
-    ro.hidden = false; const [p, b, s] = ro.children; p.textContent = cap; s.textContent = small; if (b.innerHTML !== big) b.innerHTML = big; b.className = cls === 'duo' ? '' : /^[가-힣]/.test(big) ? 'ko' : ''; ro.classList.toggle('duo', cls === 'duo');
-    const c = plate(h.el, h.i).parentElement.getBoundingClientRect(), mx = c.left + h.X + h.W / 2, A = { l: Math.min(mx - h.W / 2, h.p.x - 28), r: Math.max(mx + h.W / 2, h.p.x + 28), t: Math.min(h.r.db ? c.bottom - RK.SHELF - h.H : c.top + c.height / 2 - h.H / 2, h.p.y - 28) }, N = $('#d-cnt').getBoundingClientRect();
-    for (const sm of h.sm ? [1] : [0, 1]) {
-      ro.classList.toggle('sm', !!sm); const w = ro.offsetWidth, t = ro.offsetHeight; let x = clamp(mx - w / 2, 8, innerWidth - w - 8), y = A.t - t - 10;
-      if (y < 8) { y = 8; if (A.l - 8 >= w + 8) x = A.l - w - 8; else if (innerWidth - A.r - 8 >= w + 8) x = A.r + 8; else if (!sm) continue; else x = mx > innerWidth / 2 ? 8 : innerWidth - w - 8; }
-      if (N.width && y < N.bottom + 4 && y + t > N.top && x + w > N.left - 8) { const l = N.left - 8 - w; if (l >= 8) x = l; else if (!sm) continue; else y = N.bottom + 6; } // 오늘 몇 세트인지는 안 가려요
-      h.sm = !!sm; ro.style.left = x + 'px'; ro.style.top = y + 'px';
-      const e = $('.exn', h.el), n = e.getBoundingClientRect(), q = document.createRange(); q.selectNodeContents($('h2', e)); if (x < q.getBoundingClientRect().right && x + w > n.left && y < n.bottom && y + t > n.top) h.el.classList.add('cov'); return;
+  // ── 손가락 위 숫자: 횟수 × 무게를 늘 같은 자리에. 바꾸는 쪽만 크고 밝아요. 원판도 손가락도 가리지 않아요: 위 → 옆 → 구석 → 작게. 한번 잡은 자리는 지켜요. 운동 이름과 겹치면 이름이 비켜요
+  function readout(h, cap, big, small, on) {
+    ro.hidden = false; const [p, b, s] = ro.children; p.textContent = cap; s.textContent = small; if (h.big !== big) b.innerHTML = h.big = big; b.dataset.on = on;
+    const c = plate(h.el, h.i).parentElement.getBoundingClientRect(), mx = c.left + h.X + h.W / 2, n = $('#d-cnt').getBoundingClientRect(), pt = h.r.db ? c.bottom - RK.SHELF - h.H : c.top + c.height / 2 - h.H / 2;
+    const F = { left: h.p.x - 30, right: h.p.x + 30, top: h.p.y - 32, bottom: h.p.y + 30 }, O = { left: mx - h.W / 2, right: mx + h.W / 2, top: pt, bottom: pt + h.H }, N = { left: n.left - 8, right: n.right, top: n.top, bottom: n.width ? n.bottom + 4 : -1 }, min = h.mw || (h.mw = [0, 0, 0]);
+    for (let sm = h.sm || 0; sm < 3; sm++) {
+      ro.classList.toggle('sm', sm > 0); ro.classList.toggle('xs', sm > 1); ro.style.minWidth = min[sm] ? min[sm] + 'px' : ''; const w = min[sm] = Math.max(min[sm], ro.offsetWidth), t = ro.offsetHeight, up = Math.min(F.top, O.top) - t - 10, R = innerWidth - w - 8, low = N.bottom + 2;
+      const at = { u: [clamp(mx - w / 2, 8, Math.max(8, R)), up], v: [N.left - w, up], l: [Math.min(F.left, O.left) - w - 8, 8], r: [Math.max(F.right, O.right) + 8, 8], a: [8, 8], b: [R, 8], c: [8, low], d: [R, low] }, hits = ([x, y]) => [F, O, N].some(q => x < q.right && x + w > q.left && y < q.bottom && y + t > q.top), fits = k => { const [x, y] = at[k]; return x >= 8 && x <= R && y >= 8 && !hits(at[k]); };
+      const keep = h.spot && fits(h.spot) && (/[uv]/.test(h.spot) || up < 32), k = keep ? h.spot : Object.keys(at).find(fits) || (sm === 2 ? h.p.x > innerWidth / 2 ? 'c' : 'd' : ''); if (!k) continue;
+      const [x, y] = at[k]; h.sm = sm; h.spot = k; ro.style.left = x + 'px'; ro.style.top = y + 'px';
+      const m = $('.exn', h.el).getBoundingClientRect(), q = document.createRange(); q.selectNodeContents($('h2', h.el)); if (x < q.getBoundingClientRect().right && x + w > m.left && y < m.bottom && y + t > m.top) h.el.classList.add('cov'); return;
     }
   }
   const repBig = x => x.sec == null ? `${x.reps}<i>회</i>` : x.sec < 100 ? `${x.sec}<i>초</i>` : x.sec % 60 ? `${mmss(x.sec)}` : `${x.sec / 60}<i>분</i>`;
-  const kgBig = (e, kg) => !kg && e?.type !== 'weight' ? '맨몸' : `${kg < 0 || assisted(e, kg) ? '<i class="as">보조</i>' : e?.type === 'bodyweight' ? '+' : ''}${kgf(Math.abs(kg))}<i>kg</i>`;
+  const kgBig = (e, kg) => !kg && e?.type !== 'weight' ? '<em>맨몸</em>' : `${kg < 0 || assisted(e, kg) ? '<i class="as">보조</i>' : e?.type === 'bodyweight' ? '+' : ''}${kgf(Math.abs(kg))}<i>kg</i>`;
   /* 손을 떼기 전 미리 보기: 이 줄의 자리와 숫자만 다시 놓아요 */
   function preview(h) { const at = layRow(h.r, setsOf(h)); at.forEach((b, j) => { b.plates.forEach(q => { const el = plate(h.el, q.i); if (!el) return; put(el, { x: q.x + 'px', w: q.w + 'px', h: q.h + 'px', fs: q.fs + 'px' }); el.classList.toggle('thin', q.thin); const c = el.firstElementChild, t = plateIn(q); if (c.innerHTML !== t) c.innerHTML = t; c.className = 'c' + (q.rot ? ' rot' : ''); }); const wl = $$('.wl', h.el)[j]; $$('span', wl).forEach(x => x.remove()); wl.insertAdjacentHTML('afterbegin', labelHtml(b)); }); h.at = at.flatMap(b => b.plates)[h.i]; }
   function grab(h, i) { holdOff(); clearTimeout(h.t); h.i = i; h.x0 = shape(h.r.qs[i].x); h.v = {}; h.used = true; h.el.classList.add('busy'); plate(h.el, i).classList.add('hold'); hideToast(); buzz(14); preview(h); }
   function clearToast(h) { const t = $('#toast'); if (!t.matches(':popover-open')) return; const a = t.getBoundingClientRect(), b = h.el.getBoundingClientRect(); if (a.top < b.bottom && a.bottom > b.top) hideToast(); }
 
-  // ── 꾹 눌러 끌기: 옆으로 횟수, 위아래로 무게. 첫 움직임이 축을 정하고 뗄 때까지 안 바뀌어요
-  const isDone = h => !!h.r.qs[+h.st.dataset.i]?.s;
-  const STEPS = [18, 16, 14, 12, 11, 10, 9], RIM = 24, GRACE = 110; // 한 칸마다 px. 멀리 갈수록 촘촘해져요. 7칸부터 9px
-  const wOf = k => STEPS[Math.min(Math.abs(k), STEPS.length) - 1], reach = k => { let s = 0; for (let j = 1; j <= Math.abs(k); j++) s += wOf(j); return Math.sign(k) * s; };
-  /* 칸 사이의 턱: 한 번 넘은 칸은 그 폭의 40%를 되돌아와야 풀려요 */
-  function level(u, k) { while (u >= reach(k + 1) && k >= 0) k++; while (u <= reach(k - 1) && k <= 0) k--; while (k > 0 && u < reach(k) - .4 * wOf(k)) k--; while (k < 0 && u > reach(k) + .4 * wOf(k)) k++; return k; }
+  // ── 꾹 눌러 끌기: 옆으로 횟수, 위아래로 무게. 손가락을 안 떼고 둘 다(가르는 일은 GymBar.tracer)
+  const isDone = h => !!h.r.qs[+h.st.dataset.i]?.s, RIM = 24, GRACE = 110;
   function lift(h, i) {
-    grab(h, i); const now = performance.now(), bh = h.r.bh; Object.assign(h, { m: 'lift', dn: isDone(h), t1: now, ax: '', lv: 0, extra: 0, org: 0, n: 0, none: h.x0.sec != null && !h.x0.kg, hist: [[now, 0]], pos: [], H0: h.r.db ? Math.min((bh - RK.SHELF) * .97, h.at.h * 1.05) : Math.min(bh, h.at.h * 1.06), W0: h.r.db ? h.at.w : Math.max(60, h.at.w) });
+    grab(h, i); const now = performance.now(), bh = h.r.bh; for (const k of ['x', 'y']) h[k] = { k, n: 0, extra: 0, hist: [[now, 0]], pos: [] }; Object.assign(h, { m: 'lift', dn: isDone(h), t1: now, ax: '', tr: B.tracer(isDone(h) ? 16 : 10), none: h.x0.sec != null && !h.x0.kg, H0: h.r.db ? Math.min((bh - RK.SHELF) * .97, h.at.h * 1.05) : Math.min(bh, h.at.h * 1.06), W0: h.r.db ? h.at.w : Math.max(60, h.at.w) });
     $$('.wl', h.el).forEach(x => { x.style.height = x.offsetHeight + 'px'; }); grow(h); liftDraw(h); // 무게 글자가 늘어도 봉이 손가락 밑에서 밀리지 않게
   }
   /* 손을 놓아 줘요: 이제부터 이 손가락은 화면 넘기기 */
   function letgo(h) { clearTimeout(h.t); h.m = 'dead'; h.used = false; h.el.classList.remove('busy'); ro.hidden = true; }
-  /* 든 원판의 크기: 무게 한 칸마다 눈에 보이게, 위아래 줄을 덮지 않을 만큼만(봉 높이 --bh에 맞춰요). 무게를 바꾸는 동안에는 원판에도 무게를 적어요 */
+  /* 든 원판의 크기: 무게 한 칸마다 눈에 보이게, 위아래 줄을 덮지 않을 만큼만(봉 높이 --bh에 맞춰요). 원판의 숫자는 늘 횟수 */
   function grow(h) {
-    const el = plate(h.el, h.i), db = h.r.db, bh = h.r.bh - (db ? RK.SHELF : 0), kg = h.v.kg ?? h.x0.kg, y = h.ax === 'y' && !h.none, n = y ? h.n : 0, t = Math.tanh(Math.abs(n) / 6), top = db ? bh * 1.06 : Math.max(bh * 1.14, h.H0 + bh * .18), H = n > 0 ? h.H0 + (top - h.H0) * t : h.H0 - (h.H0 - bh * .44) * (db ? .75 : 1) * t, w = db ? clamp(h.W0 * 1.05 * (H / h.H0) ** .8, 46, 84) : clamp(h.W0 * 1.1 * Math.sqrt(H / h.H0), 54, 92), W = $('#logscroll').clientWidth;
-    const [s, u] = y ? [kgf(Math.abs(kg)), ''] : B.face({ ...h.x0, ...h.v }), fs = Math.min(db ? Math.min(44, H * RK.HEAD * .84) : Math.min(42, bh * .25) * 1.08, (w - 12 - (u ? 18 : 0)) / [...s].reduce((q, c) => q + (/[.:]/.test(c) ? .26 : .47), 0)), c = el.firstElementChild;
-    c.className = 'c'; c.innerHTML = y && !kg && h.r.e?.type !== 'weight' ? '<small>맨몸</small>' : plateIn({ n: s, u }); el.classList.remove('thin');
+    const el = plate(h.el, h.i), db = h.r.db, bh = h.r.bh - (db ? RK.SHELF : 0), n = h.none ? 0 : h.y.n, t = Math.tanh(Math.abs(n) / 6), top = db ? bh * 1.06 : Math.max(bh * 1.14, h.H0 + bh * .18), H = n > 0 ? h.H0 + (top - h.H0) * t : h.H0 - (h.H0 - bh * .44) * (db ? .75 : 1) * t, w = db ? clamp(h.W0 * 1.05 * (H / h.H0) ** .8, 46, 84) : clamp(h.W0 * 1.1 * Math.sqrt(H / h.H0), 54, 92), W = $('#logscroll').clientWidth;
+    const [s, u] = B.face({ ...h.x0, ...h.v }), fs = Math.min(db ? Math.min(44, H * RK.HEAD * .84) : Math.min(42, bh * .25) * 1.08, (w - 12 - (u ? 18 : 0)) / [...s].reduce((q, c) => q + (/[.:]/.test(c) ? .26 : .47), 0)), c = el.firstElementChild;
+    c.className = 'c'; c.innerHTML = plateIn({ n: s, u }); el.classList.remove('thin');
     h.H = H; h.W = w; h.X = clamp(h.at.x + h.at.w / 2, w / 2 + 8, W - w / 2 - 8) - w / 2; put(el, { w: w.toFixed(1) + 'px', h: H.toFixed(1) + 'px', fs: fs.toFixed(1) + 'px', x: h.X.toFixed(1) + 'px' });
   }
   function liftDraw(h) {
-    const x = { ...h.x0, ...h.v }, t = x.sec != null, y = h.ax === 'y'; h.el.classList.toggle('kgd', y && !h.none);
-    const big = !h.ax ? `${h.none ? '' : kgBig(h.r.e, x.kg) + ' '}${repBig(x)}` : y && !h.none ? kgBig(h.r.e, x.kg) : repBig(x), what = t ? '시간' : '횟수';
-    readout(h, `${h.i + 1}세트${!h.none && h.ax !== 'x' && x.kg && handed(h.r.e) ? ', ' + HANDT : ''}`, big, !h.ax ? h.none ? '옆으로 시간' : `옆으로 ${what}, 위아래로 무게` : y ? h.none ? '무게가 없는 운동이에요' : x.kg === h.x0.kg ? '위로 무겁게, 아래로 가볍게' : `${kgName(h.r.e, h.x0)}${h.x0.kg ? 'kg' : ''}에서` : x.reps === h.x0.reps && x.sec === h.x0.sec ? '오른쪽으로 많이, 왼쪽으로 적게' : `${t ? secf(h.x0.sec) : h.x0.reps + '회'}에서`, h.ax || h.none ? '' : 'duo');
+    const e = h.r.e, x0 = h.x0, x = { ...x0, ...h.v }, t = x.sec != null, two = (r, k) => h.none ? r : `${r} × ${k}`, kgs = `${kgName(e, x0)}${x0.kg ? 'kg' : ''}`; if (!h.none && h.ax.includes('y')) h.el.classList.add('kgd');
+    readout(h, `${h.i + 1}세트${!h.none && x0.kg && handed(e) ? ', ' + HANDT : ''}`, `<span>${repBig(x)}</span>${h.none ? '' : `<i class="by">×</i><span>${kgBig(e, x.kg)}</span>`}`,
+      h.none ? h.ax === 'y' ? '무게가 없는 운동이에요' : x.sec === x0.sec ? '옆으로 시간' : `${secf(x0.sec)}에서` : x.kg === x0.kg && x.reps === x0.reps && x.sec === x0.sec ? `옆으로 ${t ? '시간' : '횟수'}, 위아래로 무게` : `${two(t ? secf(x0.sec) : x0.reps + '회', kgs)}에서`, h.none || h.ax.length !== 1 ? '' : h.ax);
   }
-  const at = (h, n) => h.ax === 'x' ? B.walkRep(h.x0, n) : { kg: walkKg(h.r.e, h.x0.kg, n) }, key = v => 'kg' in v ? v.kg : v.sec ?? v.reps;
-  /* n칸 옮겨요. 끝(0kg, 1회)이면 갈 수 있는 데까지만 가고 그 칸 수를 돌려줘요 */
-  function step(h, n, ts) {
-    let e = n; const d = Math.sign(n); while (e && key(at(h, e)) === key(at(h, e - d))) e -= d;
-    if (e !== n) { if (!h.end) { h.end = 1; buzz([16, 24, 16]); re(ro, 'shk'); } } else h.end = 0;
-    if (e !== h.n) { const up = e > h.n; h.n = e; h.v = at(h, e); h.hist.push([ts, e]); if (h.ax === 'y') heft.step(h.v.kg, up); else buzz(8); preview(h); grow(h); } return e;
+  const at = (h, k, n) => k === 'x' ? B.walkRep(h.x0, n) : { kg: walkKg(h.r.e, h.x0.kg, n) }, key = v => 'kg' in v ? v.kg : v.sec ?? v.reps;
+  /* k쪽으로 n칸 옮겨요. 끝(0kg, 1회)이면 갈 수 있는 데까지만 가고 그 칸 수를 돌려줘요 */
+  function step(h, k, n, ts) {
+    const a = h[k]; let e = n; const d = Math.sign(n); while (e && key(at(h, k, e)) === key(at(h, k, e - d))) e -= d;
+    if (e !== n) { if (!a.end) { a.end = 1; buzz([16, 24, 16]); re(ro, 'shk'); } } else a.end = 0;
+    if (e !== a.n) { const up = e > a.n; a.n = e; Object.assign(h.v, at(h, k, e)); a.hist.push([ts, e]); if (k === 'y') heft.step(h.v.kg, up); else buzz(8); preview(h); grow(h); } return e;
   }
   function liftMove(h, ts) { // 들린 뒤에는 화면이 절대 안 넘어가요
-    const dx = h.p.x - h.p0.x, dy = h.p0.y - h.p.y, ax = Math.abs(dx), ay = Math.abs(dy), far = Math.hypot(dx, dy);
-    if (!h.ax && far >= 6 && ts - h.t1 < GRACE) { h.m = 'cut'; ro.hidden = true; h.el.classList.remove('busy', 'cov'); preview(h); plate(h.el, h.i).classList.remove('hold'); return true; } // 들리자마자 움직이면 화면을 넘기려던 손가락: 아무것도 안 바꿔요
-    if (!h.ax) { const min = h.dn ? 16 : 10; if (far < min || far < min + 8 && Math.max(ax, ay) < 1.4 * Math.min(ax, ay)) return true; h.ax = ax > ay ? 'x' : 'y'; h.moved = true; h.gap = Math.min(20, Math.max(ax, ay)); if (!(h.ax === 'y' && h.none)) grow(h); } // 45도에 가까우면 8px 더 보고 정해요. 여기까지는 세지 않아요
-    if (h.ax === 'y' && h.none) { liftDraw(h); return true; }
-    const d = h.ax === 'x' ? dx : dy, u0 = Math.sign(d) * Math.max(0, Math.abs(d) - h.gap), u = u0 - h.org; h.pos.push([ts, d]); if (h.pos.length > 60) h.pos.shift();
-    /* 150ms 넘게 머문 손가락은 7px을 벗어나야 다시 움직인 것으로 쳐요 */
-    const was = h.pos[h.pos.length - 2]; if (was && ts - was[0] >= 120) h.an = was;
-    if (!h.an || Math.abs(d - h.an[1]) >= 7) h.an = [ts, d]; const stay = ts - h.an[0] >= 150;
-    const lv = stay ? h.lv : level(u, h.lv); if (lv !== h.lv) { const e = step(h, lv + h.extra, ts) - h.extra; if (e !== lv) h.org += u - reach(e); h.lv = e; }
-    /* 화면 끝에 닿으면 손가락을 멈춰도 한 칸씩 계속 가요 */
-    const rim = h.ax === 'x' ? (h.p.x < RIM && dx < 0 ? -1 : h.p.x > innerWidth - RIM && dx > 0 ? 1 : 0) : (h.p.y < RIM && dy > 0 ? 1 : h.p.y > innerHeight - RIM && dy < 0 ? -1 : 0);
-    if (rim !== (h.rim || 0)) { h.rim = rim; clearTimeout(h.rt); if (rim) { const go = () => { if (g !== h || h.m !== 'lift' || h.rim !== rim) return; const w = h.n + rim, e = step(h, w, performance.now()); h.extra = e - h.lv; liftDraw(h); if (e === w) h.rt = setTimeout(go, 200); }; h.rt = setTimeout(go, 300); } }
+    const D = { x: h.p.x - h.p0.x, y: h.p0.y - h.p.y };
+    if (!h.ax && Math.hypot(D.x, D.y) >= 6 && ts - h.t1 < GRACE) { h.m = 'cut'; ro.hidden = true; h.el.classList.remove('busy', 'cov'); preview(h); plate(h.el, h.i).classList.remove('hold'); return true; } // 들리자마자 움직이면 화면을 넘기려던 손가락: 아무것도 안 바꿔요
+    const s = h.tr.feed(ts, D.x, D.y); h.ax = s.on; if (!h.ax) return true; h.moved = true;
+    for (const k of h.none ? ['x'] : ['x', 'y']) {
+      const a = h[k], d = D[k]; a.pos.push([ts, d]); if (a.pos.length > 60) a.pos.shift();
+      const lv = s[k].lv; if (lv + a.extra !== a.n) { const e = step(h, k, lv + a.extra, ts) - a.extra; if (e !== lv) h.tr.stop(k, e); }
+      /* 화면 끝에 닿으면 손가락을 멈춰도 한 칸씩 계속 가요. 지금 움직이는 쪽만 */
+      const rim = !h.ax.includes(k) ? 0 : k === 'x' ? (h.p.x < RIM && d < 0 ? -1 : h.p.x > innerWidth - RIM && d > 0 ? 1 : 0) : (h.p.y < RIM && d > 0 ? 1 : h.p.y > innerHeight - RIM && d < 0 ? -1 : 0);
+      if (rim !== (a.rim || 0)) { a.rim = rim; clearTimeout(a.rt); if (rim) { const go = () => { if (g !== h || h.m !== 'lift' || a.rim !== rim) return; const w = a.n + rim, e = step(h, k, w, performance.now()); a.extra = e - s[k].lv; liftDraw(h); if (e === w) a.rt = setTimeout(go, 200); }; a.rt = setTimeout(go, 300); } }
+    }
     liftDraw(h); return true;
   }
   /* 손을 떼는 순간의 흔들림: 마지막 90ms 안에 바뀐 것은, 그 전에 120ms 넘게 머문 값이 있고 손가락이 10px 안에 있었으면 되돌려요 */
   function steady(h, ts) {
-    const H = h.hist, i = H.findLastIndex(q => q[0] <= ts - 90); if (i < 0 || i === H.length - 1 || H[i + 1][0] - H[i][0] < 120) return; const p = h.pos.findLast(q => q[0] <= Math.max(ts - 90, H[i][0])), l = h.pos[h.pos.length - 1]; if (p && l && Math.abs(l[1] - p[1]) > 10) return;
-    h.n = H[i][1]; h.v = h.n ? at(h, h.n) : {};
+    for (const k of ['x', 'y']) {
+      const a = h[k], H = a.hist, i = H.findLastIndex(q => q[0] <= ts - 90); if (i < 0 || i === H.length - 1 || H[i + 1][0] - H[i][0] < 120) continue; const p = a.pos.findLast(q => q[0] <= Math.max(ts - 90, H[i][0])), l = a.pos[a.pos.length - 1]; if (p && l && Math.abs(l[1] - p[1]) > 10) continue;
+      a.n = H[i][1]; Object.assign(h.v, at(h, k, a.n));
+    }
   }
 
   // ── 밀기: 꽂기와 빼기
@@ -884,13 +881,13 @@ const bars = (() => {
     if (r.db) CL.at('slide', q.x.kg, 0, .75); else CL.slide(0, q.x.kg); lighter(ex, part); const up = r.db && r.qs.length === 1;
     const el = rowOf(ex); if (!el || calm()) return; gone.classList.add('inc', 'mv'); gone.classList.remove('arm', 'next', 'hold'); gone.removeAttribute('data-i'); gone.removeAttribute('data-key'); gone.removeAttribute('data-set'); gone.setAttribute('aria-hidden', 'true'); sts(el).append(gone); gone.animate(r.db ? [{ transform: `translate3d(${x}px,-14px,0)` }, up ? { transform: `translate3d(${x + 14}px,${-rectOf(sts(el)).y - r.bh}px,0) rotate(7deg)` } : { transform: `translate3d(${$('#logscroll').clientWidth + 10}px,-34px,0) rotate(9deg)` }] : [{ transform: `translate3d(${x}px,0,0)` }, { transform: `translate3d(${$('#logscroll').clientWidth + 10}px,0,0)` }], { duration: up ? 260 : 150, easing: 'cubic-bezier(.4,0,.9,.6)', fill: 'forwards' }).onfinish = () => gone.remove();
   }
-  function change(h) { // 원판 하나의 무게나 횟수
-    const { ex, r, v } = h, q = r.qs[h.i], x0 = h.x0, same = Object.keys(v).every(k => v[k] === x0[k]); if (same) return renderDay(); handSet('kg' in v ? 'k' : 'h'); if ('kg' in v) heft.end(v.kg, v.kg > x0.kg);
+  function change(h) { // 원판 하나의 무게나 횟수, 또는 둘 다
+    const { ex, r, x0 } = h, q = r.qs[h.i], v = Object.fromEntries(Object.entries(h.v).filter(([k, n]) => n !== x0[k])); if (!Object.keys(v).length) return renderDay(); if ('kg' in v) { handSet('k'); heft.end(v.kg, v.kg > x0.kg); } if ('reps' in v || 'sec' in v) handSet('h');
     if (q.o) { const p = getPlan(), x = p && openSlots(p).find(y => y.x.k === q.o.x.k)?.x; if (x) { Object.assign(x, v); setPlan(p); } return render(); }
     if (!demo) pull(); const cur = setById(q.s.id); if (!cur) return renderDay(); Object.assign(cur, v, { u: Math.max(Date.now(), cur.u + 1) }); changed();
   }
   function finish(ok, ts = performance.now()) {
-    const h = g; if (!h) return; g = null; clearTimeout(h.t); clearTimeout(h.rt); ro.hidden = true; h.el.classList.remove('busy', 'cov', 'kgd'); const kind = h.m; if (ok && kind === 'lift' && h.moved) steady(h, ts);
+    const h = g; if (!h) return; g = null; clearTimeout(h.t); clearTimeout(h.x?.rt); clearTimeout(h.y?.rt); ro.hidden = true; h.el.classList.remove('busy', 'cov', 'kgd'); const kind = h.m; if (ok && kind === 'lift' && h.moved) steady(h, ts);
     if (kind === 'add') { if (ok && enough(h)) addOne(h); else if (h.inc) { const el = h.inc; iron.off(h.fly); void el.offsetWidth; el.classList.remove('mv', 'arm'); put(el, { x: h.sx + 'px' }); setTimeout(() => el.remove(), 200); } }
     else if (kind === 'del') { if (ok && enough(h)) takeOne(h); else spring(h); }
     else if (kind === 'cut') renderDay();
@@ -930,7 +927,7 @@ const bars = (() => {
 })();
 /* 바벨 쓰는 법: 움직이는 작은 보기 하나. 줄을 누르면 그 손짓을 다시 보여 줘요. 움직임을 줄인 휴대폰에서는 멈춘 그림 */
 function barGuide() {
-  const L = [['왼쪽으로 밀기', '한 세트 넣기. 앞 원판과 같은 무게로'], ['한 번 누르기', '끝낸 세트로 바꾸기. 띠가 붙어요'], ['끝낸 원판 누르기', '안 한 세트로 되돌리기. 자리는 그대로'], ['꾹 누른 채 옆으로', '횟수. 오른쪽으로 많이, 왼쪽으로 적게'], ['꾹 누른 채 위아래로', '무게. 위로 무겁게, 아래로 가볍게'], ['오른쪽으로 밀기', '마지막 원판 빼기. 한 것도 바로 빠져요']], calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const L = [['왼쪽으로 밀기', '한 세트 넣기. 앞 원판과 같은 무게로'], ['한 번 누르기', '끝낸 세트로 바꾸기. 띠가 붙어요'], ['끝낸 원판 누르기', '안 한 세트로 되돌리기. 자리는 그대로'], ['꾹 누른 채 옆으로', '횟수. 오른쪽으로 많이, 왼쪽으로 적게'], ['그대로 위아래로', '무게. 위로 무겁게, 아래로 가볍게. 손을 안 떼고 둘 다 바꿔요'], ['오른쪽으로 밀기', '마지막 원판 빼기. 한 것도 바로 빠져요']], calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   const d = sheet('바벨 쓰는 법', `<div id="bg" aria-hidden="true"><div class="bbl"><div class="sts"></div></div><p id="bg-n"></p></div><div class="rows">${L.map(([a, b], i) => `<button class="go" data-g="${i}" aria-pressed="${!i}"><span>${a}<em>${b}</em></span></button>`).join('')}</div><p class="note" style="padding-top:16px;border-top:1px solid var(--line)">꾹 눌렀다 그대로 떼면 숫자를 적거나 지울 수 있어요. 밀지 않고 넣으려면 운동 이름을 눌러 ‘이 운동 기록하기’. 덤벨도 똑같이 움직여요. 소리와 진동은 설정에서 꺼요.</p>`, '', { cls: 'tall' });
   const box = d.querySelector('.sts'), say = d.querySelector('#bg-n'); let k = 0, k0 = 0, t0 = performance.now(); const KEY = [0, 1, 5, 2, 3, 4]; // 줄 → 그림
   const draw = t => { k = KEY[k0]; // t 0~1: 그 손짓의 처음부터 끝까지. 순서대로 이어지는 한 이야기예요
@@ -1420,8 +1417,8 @@ const dl = o => o.st === 'same' ? '<span class="dl same"><span class="sr">비슷
 function push(k, v) { gY[stack.length] = $('#graph').scrollTop; stack.push([k, v]); dayMu = null; if (tab !== 'graph') show('graph'); else renderGraph(); $('#graph').scrollTop = 0; watch(); }
 function back() { stack.pop(); dayMu = null; renderGraph(); $('#graph').scrollTop = gY[stack.length] || 0; watch(); }
 function watch() { // 휴대폰의 뒤로 가기로 한 겹 닫기
-  if (!window.CloseWatcher) return; if (!stack.length || tab !== 'graph') { watcher?.destroy(); watcher = null; return; }
-  if (!watcher) try { const w = watcher = new CloseWatcher(); w.onclose = () => { if (watcher === w) watcher = null; if (stack.length && tab === 'graph') back(); }; } catch { }
+  if (!window.CloseWatcher) return; if (!(tab === 'graph' ? stack.length : tab === 'body' && gAll)) { watcher?.destroy(); watcher = null; return; }
+  if (!watcher) try { const w = watcher = new CloseWatcher(); w.onclose = () => { if (watcher === w) watcher = null; if (tab === 'body') { if (gAll) details(false); } else if (stack.length && tab === 'graph') back(); }; } catch { }
 }
 const heroBack = (t, p) => `<header class="top sub"><button class="ic back" data-back aria-label="뒤로">${I.back}</button><h1>${t}</h1><p>${p}</p></header>`;
 function renderGraph() {
@@ -1570,39 +1567,66 @@ async function boot3d() {
   if (!v?.ok) { b3state = 'none'; box().classList.add('off'); if (!v) stageMsg('<p>이 휴대폰에서는 3D를 그릴 수 없어요.<br>아래 목록으로 봐 주세요.</p>'); return; }
   b3 = v; b3state = 'ok'; $('#fb').hidden = false; repaint();
 }
-// ── 몸 화면: 한 만큼 붉어지고 커지는 몸. 막대로 지난 주들을 밀어 봐요 (모양은 grown.js, 숫자는 calc.js grown())
-const PARTS = [['가슴', 'chest_upper chest_mid chest_lower'], ['등', 'traps_upper traps_mid traps_lower rhomboids lats_upper lats_lower'], ['어깨', 'delt_front delt_side delt_rear'], ['팔', 'biceps triceps_long triceps_lateral'], ['복근', 'abs_upper abs_lower'], ['둔근', 'glute_max'], ['대퇴사두', 'quads_rectus quads_lateral quads_medial'], ['햄스트링', 'hamstrings'], ['종아리', 'calves_gastro calves_soleus']]
-  .map(([n, ids]) => [n, ids.split(' ').map(i => D.MUSCLES.findIndex(m => m.id === i))]);
+// ── 몸 화면: 고른 기간에 한 만큼 붉어지고 커지는 몸. 막대로 기간의 처음부터 밀어 봐요 (모양은 grown.js, 숫자는 calc.js grown())
 const muAt = id => D.MUSCLES.findIndex(m => m.id === id), still = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
-const growSize = s => Math.min(1, (1 - Math.exp(-s / 25)) / .5507); // 한 주 20세트를 이어 가면 다 큰 크기
 let gb = null, gbState = '', sel = null, side = 'front', yaw = null; // gb = 살아 있는 몸, sel = 누른 근육
-let gDays = [], gT = 0, gDaily = false, gAt = null, gQ = '', gKey = '', gCells = [], gCellKey = '', gRun = null, gEase = null, gGrab = null, gRailW = 1, grewOnce = false; // gDays = 막대의 날들, gT = 막대 자리, gAt = 보고 있는 날(null = 지금)
+let gAll = false, gPart = null, gWas = null; // 자세히를 열었는지, 거기서 고른 부위, 두 번 톡의 첫 톡 앞에 고른 것
+let gDays = [], gT = 0, gDaily = false, gAt = null, gQ = '', gKey = '', gCellKey = '', gRun = null, gEase = null, gGrab = null, gRailW = 1, grewOnce = false; // gDays = 막대의 날들, gT = 막대 자리, gAt = 보고 있는 날(null = 지금)
 const gL = () => gDays.length - 1, dayOf = n => new Date(n * 864e5), mdOf = n => { const d = dayOf(n); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`; }, wkOf = n => { const d = dayOf(n); return `${d.getUTCMonth() + 1}월 ${Math.ceil(d.getUTCDate() / 7)}주`; };
 const growKey = () => cfg().range.key === 'custom' ? '1y' : cfg().range.key; // 그래프에서 기간을 직접 골랐으면 1년으로
 function paintBody() {
-  const g = K().grown(), none = g.first === null, key = growKey(), n = { '1w': 7, '1m': 5, '3m': 13, '1y': 52 }[key], by = key === '1w' ? 1 : 7;
-  gDaily = by === 1; gDays = [g.last]; while (!none && gDays.length < n && gDays[0] >= g.first) gDays.unshift(gDays[0] - by); // 첫 기록 바로 앞의 빈 몸부터
+  const g = K().grown(), none = g.first === null, key = growKey(), n = { '1w': 8, '1m': 5, '3m': 14, '1y': 53 }[key], by = key === '1w' ? 1 : 7;
+  gDaily = by === 1; gDays = [g.last]; while (!none && gDays.length < n && gDays[0] >= g.first) gDays.unshift(gDays[0] - by); // 첫 칸 = 기간을 시작하기 전의 빈 몸. 기록이 짧으면 첫 기록 바로 앞부터
   $('#v-body').classList.toggle('none', none); gQ = ''; $('#g-rail').setAttribute('aria-valuemax', gL());
   $('#b-per').innerHTML = none ? '' : perSeg(); $$('#b-per button').forEach(b => b.setAttribute('aria-pressed', b.dataset.rk === key));
-  $('#muscle').innerHTML = !none && $('#stage').classList.contains('off') ? `<div class="chips all">${D.MUSCLES.map(m => `<button data-mu="${m.id}" aria-pressed="${sel === m.id}">${esc(muName(m.id))}</button>`).join('')}</div>` : '';
-  if (none) { gStop(); gT = 0; sel = null; gb?.select(-1); gb?.set(new Float32Array(32), new Float32Array(32)); $('#gd').textContent = used() ? '기록이 없어요' : '운동하면 몸이 자라요'; return; }
+  if (none) { gStop(); gT = 0; sel = null; details(false); gb?.set(new Float32Array(32), new Float32Array(32)); $('#gd').textContent = used() ? '기록이 없어요' : '운동하면 몸이 자라요'; return; }
   if (key !== gKey) { gKey = key; gStop(); }
   gRailW = $('#g-rail').clientWidth || 1; if (gRun || gGrab) return growAt(gT);
   const i = gAt == null ? -1 : gDays.indexOf(gAt); gEase = null; growAt(i < 0 ? gL() : i);
 }
+const gSum = () => K().grown().since(gDays[0]), gNow = () => gSum().at(gDays[0] + gT * (gDaily ? 1 : 7)); // 기간의 처음부터 막대 자리까지 한 것
 function growAt(v) { // v = 막대 자리. 칸 사이는 이어서
-  if (!gL()) return; const g = K().grown(), L = gL(); gT = Math.max(0, Math.min(L, v)); const i = Math.min(L - 1, Math.floor(gT)), f = gT - i, q = Math.round(gT), d = gDays[q];
-  if (gb) { const a = g.mem(gDays[i]), b = g.mem(gDays[i + 1]), s = a.map((x, k) => x + (b[k] - x) * f); gb.set(s, s.map(growSize)); }
+  if (!gL()) return; const g = K().grown(), L = gL(); gT = Math.max(0, Math.min(L, v)); const q = Math.round(gT), d = gDays[q], n = gNow();
+  if (gb) { const w = n.m.map(x => g.power(x, gDays[L] - gDays[0])); gb.set(w.map(x => x * 20), w.map(x => Math.pow(x, .8))); } // 색과 크기는 같은 수에서
   $('#g-knob').style.transform = `translateX(${gT / L * gRailW}px)`; $('#g-fill').style.transform = `scaleX(${gT / L})`; gAt = q === L ? null : d;
-  const k = q + '|' + sel; if (k === gQ) return; gQ = k;
-  const nm = gDaily ? mdOf(d) : wkOf(d), r = $('#g-rail'); $('#gd').textContent = nm; r.setAttribute('aria-valuenow', q); r.setAttribute('aria-valuetext', nm);
-  // 숫자 = 4주 평균, 화살표 = 그 앞 4주와 견준 것. 가장 많이 한 곳, 둘째, 가장 적게 한 곳. 같으면 늘 같은 차례
-  const num = (d, p) => Math.round(Math.max(...p[1].map(j => g.avg(d)[j]))), old = g.old(d); let moved = false;
-  const list = sel ? [[muName(sel), [muAt(sel)]]] : (a => [a[0], a[1], a[a.length - 1]].map(x => x.p))(PARTS.map((p, i) => ({ p, i, m: num(d, p) })).sort((x, y) => y.m - x.m || x.i - y.i)), key = (sel || '') + list.map(p => p[0]).join();
-  if (key !== gCellKey) { gCellKey = key; const t = sel ? 'button' : 'div'; $('#g-nums').innerHTML = list.map(p => `<${t}${sel ? ' id="g-mu"' : ''}><b>${esc(p[0])}${sel ? I.cv : ''}</b><em> </em><span><i> </i><u>세트</u></span></${t}>`).join(''); gCells = [...$('#g-nums').children]; }
-  list.forEach((p, j) => { const n = num(d, p), df = old ? n - num(d - 28, p) : 0, c = gCells[j], m = c.querySelector('i'); c.querySelector('em').textContent = n; m.textContent = df > 0 ? '▲' + df : df < 0 ? '▼' + -df : ''; m.className = df > 0 ? 'up' : ''; moved ||= df !== 0; });
-  $('#g-than').style.visibility = moved ? '' : 'hidden'; // 화살표가 있을 때만
+  if (q + '' !== gQ) { gQ = q + ''; const nm = gDaily ? mdOf(d) : wkOf(d), r = $('#g-rail'); $('#gd').textContent = nm; r.setAttribute('aria-valuenow', q); r.setAttribute('aria-valuetext', nm); }
+  paintNums(n);
 }
+const gOpen = () => gAll || $('#stage').classList.contains('off'); // 3D가 없으면 늘 펼쳐 둬요
+/* 처음 화면: 많이 한 부위 셋, 근육을 눌렀으면 그 근육 하나 */
+function paintNums(n) {
+  const box = $('#g-nums'); if (gOpen()) return paintList(n, box);
+  const ids = sel ? [] : C.order(n.p).slice(0, 3), key = sel || ids.join(), v = sel ? [n.m[muAt(sel)]] : ids.map(i => n.p[i]);
+  if (key !== gCellKey) {
+    gCellKey = key; const cell = t => `<b>${esc(t)}${sel ? I.cv : ''}</b><span><em></em><u>세트</u></span>`; box.className = '';
+    box.innerHTML = sel ? `<button id="g-mu">${cell(muName(sel))}</button>` : ids.map(i => `<div>${cell(C.GROWN[i].name)}</div>`).join(''); roomNums();
+  }
+  digits(box, v); box.querySelectorAll('em').forEach((e, j) => put(e, v[j]));
+}
+const put = (e, v) => { const x = Math.round(v), t = x < 1000 ? '' + x : n0(x); if (e.textContent !== t) e.textContent = t; };
+const digits = (box, v) => { const m = Math.max(...v), d = m >= 999.5 ? 4 : m >= 99.5 ? 3 : 2; if (+box.dataset.dg !== d) box.dataset.dg = d; };
+/* 자세히: 많이 한 부위부터 한 줄씩 → 누르면 그 부위의 근육 → 누르면 그 근육을 키운 운동. 막대의 길이와 색은 몸과 같은 수, 같은 잣대 */
+function paintList(n, box) {
+  const g = K().grown(), L = gL(), days = gDays[L] - gDays[0], d = Math.floor(gDays[0] + gT * (gDaily ? 1 : 7) + 1e-6), q = [], R = Math.round;
+  for (const i of C.order(n.p)) {
+    const x = C.GROWN[i], open = gPart === i; q.push({ k: 'p', id: i, name: x.name, v: n.p[i], on: open && !sel, open, st: n.p[i] ? '' : x.ids.some(j => n.m[j] >= .5) ? '거들기만' : '안 함' });
+    if (open) for (const j of [...x.ids].sort((a, b) => R(n.m[b]) - R(n.m[a]) || a - b)) {
+      const id = D.MUSCLES[j].id, on = sel === id; q.push({ k: 'm', id, name: muName(id), v: n.m[j], on, st: R(n.m[j]) ? '' : n.m[j] > 0 ? '1 아래' : '안 함' });
+      if (on) q.push(...gSum().top(d, j).filter(t => t.sets >= .5).map(t => ({ k: 'e', id: t.ex, name: exName(t.ex), v: t.sets, st: '' })), { k: 'go', id, name: '이 근육 키우는 운동' });
+    }
+  }
+  q.push({ k: 'go', id: '', name: '운동 찾아보기' });
+  const key = q.map(r => r.k + r.id + (r.st || '') + (r.on ? '+' : '') + (r.open ? '^' : '')).join('|');
+  if (key !== gCellKey) {
+    gCellKey = key; box.className = 'all'; const y = box.scrollTop, num = r => r.st ? `<span class="w">${r.st}</span>` : '<span class="n"><em></em><u>세트</u></span>', tr = '<i class="tr"><i></i></i>';
+    box.innerHTML = q.map(r => r.k === 'go' ? `<button class="go" data-${r.id ? 'grow="' + r.id : 'guide="'}"><span>${r.name}</span>${I.cv}</button>` : r.k === 'e' ? `<button class="gr_ e" data-exi="${esc(r.id)}"><span>${esc(r.name)}</span>${num(r)}${I.cv}</button>` : r.k === 'm' ? `<button class="gr_ m${r.name.length > 6 ? ' lg' : ''}" data-mu="${r.id}" aria-pressed="${r.on}"><span>${esc(r.name)}</span>${tr}${num(r)}</button>` : `<button class="gr_ p" data-gp="${r.id}" aria-pressed="${r.on}" aria-expanded="${r.open}"><span>${r.name}</span>${tr}${num(r)}${I.dn}</button>`).join('');
+    box.scrollTop = y; roomNums();
+  }
+  digits(box, n.p); const t = dark() ? 'dark' : 'light', top = Math.max(C.FULL * Math.max(1, days / 7), ...n.p, ...(gPart != null ? C.GROWN[gPart].ids.map(j => n.m[j]) : []));
+  q.forEach((r, j) => { if (r.k === 'go') return; const c = box.children[j], e = c.querySelector('em'), w = c.querySelector('.tr>i'); if (e) put(e, r.v); if (w) { w.style.width = r.v / top * 100 + '%'; w.style.background = window.GymGrown.heat(t, g.power(r.v, days) * 20); } });
+}
+function roomNums() { const x = Math.max(0, $('#g-nums').getBoundingClientRect().height - 84); $('#bodyscroll').style.setProperty('--ex', x + 'px'); gb?.room(x, still()); } // 목록이 자리를 쓴 만큼 몸이 위로 비켜 작아져요. 그림판 크기는 그대로
+new ResizeObserver(() => { if (tab === 'body') roomNums(); }).observe($('#g-nums'));
 function gStop() { gRun = gEase = null; }
 function glide(to) { gStop(); if (!gb || still()) return growAt(to); gEase = { a: gT, b: to, s: 0, ms: 220 }; gb.kick(); }
 function replay(ms) { gStop(); if (!gb || !gL()) return; if (still() && ms < 3000) return growAt(gL()); gRun = { s: 0, ms }; growAt(0); gb.kick(); }
@@ -1620,12 +1644,26 @@ function growStep(now) { // 그리기 직전에 한 번
   $('#g-play').onclick = () => replay(4000);
   addEventListener('resize', () => { if (tab === 'body' && gL()) { gRailW = r.clientWidth || 1; growAt(gT); } });
 }
-function pick(id) { if (K().grown().first === null) return; sel = id; gb?.select(id ? muAt(id) : -1); $$('#muscle [data-mu]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mu === sel)); growAt(gT); }
+function mark() { gb?.select(sel ? muAt(sel) : gPart != null ? C.GROWN[gPart].ids : -1); growAt(gT); }
+function pick(id, row) { // 몸이나 목록에서 근육을 눌렀어요. 같은 것을 다시 누르면 놓아요
+  if (K().grown().first === null) return; const again = !!id && id === sel; sel = again ? null : id;
+  if (gOpen()) { if (!again) gPart = id ? C.GROWN.findIndex(g => g.ids.includes(muAt(id))) : null; } else gPart = null;
+  mark(); if (!gOpen() || !sel) return; if (row && gb) { gb.whole(); face3(BACK.has(sel) ? 'back' : 'front'); } seeRow(`[data-mu="${sel}"]`);
+}
+function seeRow(q) { const b = $('#g-nums'), r = b.querySelector(q); if (r && b.classList.contains('all')) b.scrollTo({ top: Math.max(0, r.offsetTop - 52), behavior: still() ? 'auto' : 'smooth' }); }
+function details(on) { if (on === gAll) return; gAll = on; gPart = on && sel ? C.GROWN.findIndex(g => g.ids.includes(muAt(sel))) : null; if (!on) sel = null; const b = $('#g-all'); b.textContent = on ? '닫기' : '자세히'; b.setAttribute('aria-expanded', on); $('#bodyscroll').classList.toggle('open', on); mark(); watch(); if (on) { $('#g-nums').scrollTop = 0; if (sel) seeRow(`[data-mu="${sel}"]`); } }
+$('#g-all').onclick = () => details(!gAll);
+/* 부위를 누르면 그 부위만 또렷하게, 그 부위가 잘 보이는 쪽으로 돌아요 */
+function part(i) {
+  const shut = gPart === i; sel = null; gPart = shut ? null : i; mark(); if (shut) return; seeRow(`[data-gp="${i}"]`); if (!gb) return;
+  const m = gNow().m, w = C.GROWN[i].ids.reduce((a, k) => a + (BACK.has(D.MUSCLES[k].id) ? 1 : -1) * m[k], 0); gb.whole(); face3(w > 0 || (!w && C.GROWN[i].name === '등') ? 'back' : 'front');
+}
+function face3(f) { side = f; gb.turn(f === 'back', still()); gTurning = true; sideBtn(); }
 function sideBtn() { const f = side === 'back' ? '앞 보기' : '뒤 보기', b = $('#g-turn'); if (b.textContent !== f) b.textContent = f; }
-$('#g-turn').onclick = () => { if (!gb) return; side = gb.face() === 'front' ? 'back' : 'front'; gb.turn(side === 'back', still()); gTurning = true; sideBtn(); };
+$('#g-turn').onclick = () => { if (!gb) return; face3(gb.face() === 'front' ? 'back' : 'front'); };
 let gTurning = false; // 단추로 도는 동안에는 글자를 미리 바꿔 둬요
 const growMsg = h => { $('#g3d-msg').innerHTML = h; };
-function dropGrown() { gStop(); gGrab = null; if (!gb) return; yaw = gb.yaw(); gb.dispose(); gb = null; gbState = ''; $('#g-turn').hidden = true; }
+function dropGrown() { gStop(); gGrab = null; if (!gb) return; yaw = gb.yaw(); gb.dispose(); gb = null; gbState = ''; $('#g-turn').hidden = $('#g-all').hidden = true; }
 async function bootGrown() {
   if (gbState === 'none') return; if (gbState) return; gbState = 'loading'; const box = $('#stage'); if (box.classList.contains('off')) { box.classList.remove('off'); paintBody(); } growMsg('<p>잠깐만요</p>');
   const fail = (h, st) => { gbState = st; box.classList.add('off'); growMsg(h); if (tab === 'body') paintBody(); }, here = () => tab === 'body' && !exOpen;
@@ -1635,18 +1673,21 @@ async function bootGrown() {
   try {
     if (!window.GymGrown.ready) { await window.GymGrown.load(window.GROWN_B64); delete window.GROWN_B64; }
     if (!here()) { gbState = ''; growMsg(''); return; } dropRig();
-    v = window.GymGrown.create($('#g3d'), { theme: dark() ? 'dark' : 'light', yaw: yaw ?? (side === 'back' ? Math.PI + .3 : -.3), before: growStep, onPick: i => { const id = i < 0 ? null : D.MUSCLES[i].id; pick(id === sel ? null : id); }, onTurn: () => { const f = gb.face(); if (gTurning && f !== side) return; gTurning = false; side = f; sideBtn(); } });
+    v = window.GymGrown.create($('#g3d'), { theme: dark() ? 'dark' : 'light', yaw: yaw ?? (side === 'back' ? Math.PI + .3 : -.3), before: growStep, onPick: i => { const id = i < 0 ? null : D.MUSCLES[i].id; gWas = [sel, gPart]; pick(id); }, onTwice: () => { if (gWas) [sel, gPart] = gWas; gWas = null; mark(); }, onTurn: () => { const f = gb.face(); if (gTurning && f !== side) return; gTurning = false; side = f; sideBtn(); } });
   } catch (e) { console.warn('몸', e); return fail('<p>이 휴대폰에서는 3D를 그릴 수 없어요.</p>', 'none'); }
-  gb = v; gbState = 'ok'; growMsg(''); side = gb.face(); sideBtn(); $('#g-turn').hidden = false; gb.select(sel ? muAt(sel) : -1); paintBody();
-  if (!grewOnce && gL() && !sel && gAt == null && !gGrab) { grewOnce = true; replay(1700); } // 앱을 켜고 처음 볼 때 한 번 자라요
+  gb = v; gbState = 'ok'; growMsg(''); side = gb.face(); sideBtn(); $('#g-turn').hidden = $('#g-all').hidden = false; roomNums(); gb.room(Math.max(0, $('#g-nums').getBoundingClientRect().height - 84), true); paintBody(); mark();
+  if (!grewOnce && gL() && !sel && !gAll && gAt == null && !gGrab) { grewOnce = true; replay(1700); } // 앱을 켜고 처음 볼 때 한 번 자라요
 }
-/* 누른 근육의 이름과 숫자 → 그 4주 동안 무엇으로 했는지 */
+/* 누른 근육의 이름과 숫자 → 막대 자리까지 무엇으로 했는지 */
 function muscleSheet(id) {
-  const a = K().grown().top(gDays[Math.round(gT)], muAt(id));
-  const d = sheet(muName(id), `${a.length ? `<h3>이 운동으로 했어요</h3><div class="rows">${a.map(t => `<button class="er" data-exi="${esc(t.ex)}"><span>${esc(exName(t.ex))}</span><span class="dl"><b class="nu">${Math.max(1, Math.round(t.share * 100))}</b><small>%</small></span></button>`).join('')}</div>` : ''}<button class="go" data-grow><span>이 근육 키우는 운동</span>${I.cv}</button>`);
+  const a = gSum().top(gDays[Math.round(gT)], muAt(id)).filter(t => t.sets >= .5);
+  const d = sheet(muName(id), `${a.length ? `<h3>이 운동으로 했어요</h3><div class="rows">${a.map(t => `<button class="er" data-exi="${esc(t.ex)}"><span>${esc(exName(t.ex))}</span><span class="dl"><b class="nu">${n0(t.sets)}</b><small>세트</small></span></button>`).join('')}</div>` : ''}<button class="go" data-grow><span>이 근육 키우는 운동</span>${I.cv}</button>`);
   d.querySelector('[data-grow]').onclick = () => guideList(MID[id].group, id);
 }
-$('#v-body').addEventListener('click', e => { const b = e.target.closest('[data-mu]'); if (b) pick(b.dataset.mu === sel ? null : b.dataset.mu); else if (e.target.closest('#g-mu')) muscleSheet(sel); });
+$('#v-body').addEventListener('click', e => {
+  const b = e.target.closest('button'), q = b?.dataset; if (!b) return;
+  if (q.mu) pick(q.mu, true); else if (q.gp) part(+q.gp); else if (b.id === 'g-mu') muscleSheet(sel); else if (q.grow) guideList(MID[q.grow].group, q.grow); else if (q.guide != null) guide();
+});
 function reTheme() {
   b3?.setTheme(dark() ? 'dark' : 'light'); gb?.theme(dark() ? 'dark' : 'light');
   $$('[data-tm]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tm === window.GYM_THEME.pick));
@@ -1694,7 +1735,11 @@ ${l.length ? `<dl class="rec"><div><dt>지난번</dt><dd>${brief(l)}</dd><small>
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-exi]'); if (b && !(e.detail && early && b.closest('#day'))) exSheet(b.dataset.exi); });
 
-/* 그 부위를 가장 많이 쓰는 운동부터 */
+/* 운동 찾아보기: 부위 → 그 부위를 가장 많이 쓰는 운동부터 */
+function guide() {
+  const d = sheet('어디를 키울까요?', `<div class="pk parts">${D.GROUPS.filter(g => D.MUSCLES.some(m => m.group === g)).map(g => `<button data-g="${esc(g)}">${esc(g)}</button>`).join('')}</div>`);
+  d.querySelector('.parts').onclick = e => { const b = e.target.closest('[data-g]'); if (b) guideList(b.dataset.g); };
+}
 function guideList(group, only) {
   const ms = D.MUSCLES.filter(m => m.group === group), cnt = {}; S.sets.forEach(s => { cnt[s.ex] = (cnt[s.ex] || 0) + 1; });
   const d = sheet(only ? `${muName(only)} 키우는 운동` : `${group} 운동`, `<div class="filt" role="group" aria-label="자세한 부위"><button data-f="">전체</button>${ms.map(m => `<button data-f="${m.id}">${esc(m.name)}</button>`).join('')}</div><div class="xl"></div>`);
@@ -1717,7 +1762,7 @@ function show(t) {
   for (const k of ['log', 'graph', 'body']) $('#v-' + k).hidden = k !== t;
   $$('#tabs button').forEach(b => b.dataset.tab === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('#app').dataset.v = t; if (t === 'log') dayFresh = true; if (t !== 'graph' && !exOpen) { parkRig(); rigKey = ''; } drawer(false); render(); if (t === 'log') seeBig(); watch();
-  if (t === 'body') bootGrown(); else { dropGrown(); sel = gAt = null; if (t === 'log' && !exOpen) b3?.pause(); }
+  if (t === 'body') bootGrown(); else { dropGrown(); sel = gAt = gPart = null; if (gAll) details(false); if (t === 'log' && !exOpen) b3?.pause(); }
 }
 
 // ── 운동 한 바퀴: 세트 끝 → 쉬기 → 운동 시작 → 세트 끝. 늘 같은 자리의 한 줄, 큰 단추는 언제나 하나
@@ -2045,6 +2090,6 @@ function start(hot) {
   useCustom(S.custom); paintBanner(); if (draft.value.trim() && (!dr || dat === today())) openType(false); else { grow(); closeType(); } RT.init({ cfg: () => cfg().rest, vol: () => volOf('alarmVol'), paint: paintRest, label: restLabel, open: () => { document.querySelectorAll('dialog[open]').length || (show('log'), go(today())); } }); CL.init(() => cfg().clack, () => volOf('clackVol')); show(h.tab || { '#graph': 'graph', '#body': 'body' }[location.hash] || 'log'); cloud.run();
 }
 try { window.claude?.hot?.snapshot?.(() => ({ tab, day, draft: demo ? draftMem : [typed0, draft.value].filter(Boolean).join('\n'), data: canWrite ? null : JSON.stringify(real) })); } catch { }
-SN.init({ day: $('#day'), box, buzz }); window.__gym = { mic, merge, cloud, get S() { return S; }, get real() { return real; }, get b3() { return b3; }, get gb() { return gb; }, get grow() { return { t: gT, L: gL(), run: !!(gRun || gEase), sel, days: gDays, show: growAt, pick }; }, get plan() { return getPlan(); }, get late() { return late; }, enter, get K() { return K(); }, get stack() { return stack; } }; // 시험용
+SN.init({ day: $('#day'), box, buzz }); window.__gym = { mic, merge, cloud, get S() { return S; }, get real() { return real; }, get b3() { return b3; }, get gb() { return gb; }, get grow() { return { t: gT, L: gL(), run: !!(gRun || gEase), sel, days: gDays, show: growAt, pick, part: gPart, all: gAll }; }, get plan() { return getPlan(); }, get late() { return late; }, enter, get K() { return K(); }, get stack() { return stack; } }; // 시험용
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data);
 })();

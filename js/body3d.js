@@ -1009,7 +1009,7 @@
       dispose: function () {
         if (dead) return; dead = true; if (raf) cancelAnimationFrame(raf); if (ro) ro.disconnect(); if (io) io.disconnect();
         L.forEach(function (l) { el.removeEventListener(l[0], l[1], l[2]); }); document.removeEventListener('visibilitychange', onVis);
-        live = live.filter(function (x) { return x !== me; }); list.concat(caps).forEach(function (m) { m.geometry.dispose(); }); list.forEach(function (m) { m.userData.mat.dispose(); }); capMat.dispose(); depthMat.dispose(); renderer.dispose(); if (el.parentNode) el.parentNode.removeChild(el);
+        live = live.filter(function (x) { return x !== me; }); list.concat(caps).forEach(function (m) { m.geometry.dispose(); }); list.forEach(function (m) { m.userData.mat.dispose(); }); capMat.dispose(); depthMat.dispose(); renderer.dispose(); renderer.forceContextLoss(); if (el.parentNode) el.parentNode.removeChild(el);
       },
       _test: { // used by test/ only
         triangles: cache.triangles, meshes: meshes, info: renderer.info, hit: hit,
