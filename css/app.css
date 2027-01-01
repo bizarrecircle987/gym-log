@@ -244,6 +244,9 @@ dialog textarea{width:100%;border:0;border-radius:var(--r);background:var(--fiel
 /* 설정 */
 .set{padding:0 0 32px}.set>h3{padding-bottom:4px}.set>h3+*,.set>h3+.sw{border-top:0}.set .btn{margin-top:8px;width:100%}.set .note{padding-bottom:12px}
 .sw i{width:52px;height:32px;flex:none;border-radius:16px;background:light-dark(#8d9a9f,#5a6468);position:relative;transition:background .15s}.sw i::after{content:"";position:absolute;inset:4px auto 4px 4px;width:24px;border-radius:50%;background:#fff;transition:transform .15s}.sw[aria-checked=true] i{background:var(--act)}.sw[aria-checked=true] i::after{transform:translateX(20px);background:var(--acti)}
+.vol{display:flex;align-items:center;gap:16px;min-height:56px;padding-bottom:8px;font-weight:500;font-size:var(--t3);color:var(--soft)}.vol input{flex:1;min-width:0;height:48px;margin:0;background:none;-webkit-appearance:none;appearance:none;touch-action:pan-y}
+.vol input::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--act) calc(16px + (100% - 32px)*var(--p)),var(--field) 0)}
+.vol input::-webkit-slider-thumb{-webkit-appearance:none;width:32px;height:32px;margin-top:-12px;border:0;border-radius:50%;background:var(--act)}.vol input:disabled{opacity:.35}
 .kv{display:flex;align-items:center;gap:8px;min-height:64px;border-top:1px solid var(--line);font-weight:800}.kv>b{flex:1;line-height:1.3}.kv em{display:block;font-weight:500;font-size:var(--t3);color:var(--soft)}.kv .un{width:104px}
 .stp{display:flex;align-items:center}.stp button{width:48px;height:48px;display:grid;place-items:center;background:var(--field);border-radius:var(--r)}.stp button svg{width:18px;height:18px}.stp p{width:64px;text-align:center;font-size:var(--t1);font-variant-numeric:tabular-nums}
 
@@ -313,3 +316,36 @@ dialog .sure{background:var(--hot)!important;color:#160a06!important}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 /* 오늘이 아닌 날에 적을 때: 저장하기 전에 날짜가 먼저 보여요 */
 #pv .when{margin:4px 0 8px;font-size:20px;font-weight:700;color:var(--ink)}
+
+/* ── 덤벨 걸이: 세트 하나 = 선반 위에 세워 둔 육각 덤벨 하나. 자리와 크기는 js/rack.js, 그림은 icons/bell.webp. 머리 36.5% · 손잡이 27% · 머리 36.5% */
+.dbl.big .bbl .sts::before{inset:auto 30px 0 0;top:auto;height:16px;border-radius:0 3px 3px 0;background:linear-gradient(#dfe6e8 0 1px,#98a4a9 1px,#77838a 5px,#2b3235 5px 6px,#5d686d 6px,#3c4549 11px,#23292c);box-shadow:0 4px 7px rgb(0 0 0/.32)}
+.dbl.big .bbl .sts::after{left:auto;right:30px;top:auto;bottom:0;width:9px;height:26px;border-radius:2px 2px 3px 3px;background:linear-gradient(90deg,#8b979c,#4b555a 30%,#262b2d);box-shadow:0 0 0 1px rgb(0 0 0/.45)}
+.dbl .cup{top:auto;bottom:-5px;height:26px;border-radius:3px}.dbl .post{bottom:-10px}
+.dbl.big .wl{margin-top:5px}
+.dbl .bbl .st{top:auto;bottom:10px;margin-top:0;transform-origin:50% 100%;transform:translate3d(var(--x),var(--y,0),0) scale(var(--s,1))}
+.dbl .bbl .st::before{border-radius:0;box-shadow:none;outline:0!important;background:url(../icons/bell.webp) 0 0/100% 100% no-repeat}
+.dbl .bbl .st::after{display:none}
+.dbl .bbl .st .c{position:absolute;inset:0 0 auto;height:36.5%;align-items:center}.dbl .bbl .st .c small{align-self:center;padding-top:.5em}
+/* 한 세트: 두 머리에 칠한 띠. 육각의 세 면이 비쳐요 */
+.dbl .bbl .st:is(:not(.off),.undid)::after{display:block;inset:0 2%;border:0;box-shadow:none;background:linear-gradient(90deg,rgb(0 0 0/.5) 0 1px,rgb(255 255 255/.4) 1px 2.5px,rgb(0 0 0/.1) 2.5px,rgb(0 0 0/.04) 25%,rgb(255 255 255/.3) 25.5% 27%,transparent 27% 73%,rgb(0 0 0/.09) 74% calc(100% - 1px),rgb(0 0 0/.6) 0) var(--band);-webkit-mask:linear-gradient(transparent 4%,#000 4% 32.5%,transparent 32.5% 67.5%,#000 67.5% 96%,transparent 96%);mask:linear-gradient(transparent 4%,#000 4% 32.5%,transparent 32.5% 67.5%,#000 67.5% 96%,transparent 96%)}
+/* 다음 세트: 덤벨의 모양 그대로 띠 색 테두리 */
+.dbl .bbl .st.next::before{--o:drop-shadow(1.5px 0 #0d1112) drop-shadow(-1.5px 0 #0d1112) drop-shadow(0 1.5px #0d1112) drop-shadow(0 -1.5px #0d1112) drop-shadow(3px 0 var(--band)) drop-shadow(-3px 0 var(--band)) drop-shadow(0 3px var(--band)) drop-shadow(0 -3px var(--band));filter:var(--o) drop-shadow(1px 0 #0d1112) drop-shadow(-1px 0 #0d1112) drop-shadow(0 -1px #0d1112)}
+.dbl .bbl .thin.next::before{--o:drop-shadow(1px 0 #0d1112) drop-shadow(-1px 0 #0d1112) drop-shadow(0 -1px #0d1112) drop-shadow(2px 0 var(--band)) drop-shadow(-2px 0 var(--band)) drop-shadow(0 2px var(--band)) drop-shadow(0 -2px var(--band))}
+.dbl .bbl .st:focus-visible::before{outline:3px solid var(--ink)!important;outline-offset:3px}
+.dbl .st.mv{--y:-14px}.dbl .st.sat{--y:0px}.dbl .st.arm::before{filter:brightness(1.5)}
+.dbl .bbl .st.hold{--y:-6px;transition:width .1s,height .1s,transform .1s}.dbl .bbl .st.hold::before{box-shadow:none;filter:brightness(1.25) drop-shadow(1.5px 0 var(--oni)) drop-shadow(-1.5px 0 var(--oni)) drop-shadow(0 1.5px var(--oni)) drop-shadow(0 -1.5px var(--oni)) drop-shadow(0 8px 9px rgb(0 0 0/.5))}
+.dbl .sts.clk::before,.dbl .sts.clk::after,.dbl .sts.clk .cup{animation:shelf .15s ease-out}@keyframes shelf{30%{transform:translateY(3px)}70%{transform:translateY(-.8px)}}
+.dbl .bbl .undid::after{animation:dry .13s ease-in both}@keyframes dry{to{opacity:0}}.dbl .bbl .did::after{animation:wet .13s var(--sd,0s) ease-out both}@keyframes wet{0%{opacity:0}}
+.gh.dbl .gb,.gh.dbl .gc{display:none}.gh.dbl.sh .sts::before,.gh.dbl.sh .sts::after{display:block}
+/* 한 줄의 작은 덤벨 */
+.dbl .pips i,.dbl .pips i.on{--e:light-dark(#0d1112,#8b979c);border-radius:0;box-shadow:none;background:none;position:relative}
+.dbl .pips i::before{content:"";position:absolute;inset:0;background:linear-gradient(var(--hd,#2a3033) 0 0) 1px 1px/calc(100% - 2px) calc(35% - 2px) no-repeat,linear-gradient(var(--hd,#2a3033) 0 0) 1px calc(100% - 1px)/calc(100% - 2px) calc(35% - 2px) no-repeat,linear-gradient(var(--e) 0 0) 0 0/100% 35% no-repeat,linear-gradient(var(--e) 0 0) 0 100%/100% 35% no-repeat,linear-gradient(var(--e) 0 0) 50% 50%/max(2px,30%) 50% no-repeat;clip-path:polygon(18% 0,82% 0,100% 7%,100% 28%,82% 35%,82% 65%,100% 72%,100% 93%,82% 100%,18% 100%,0 93%,0 72%,18% 65%,18% 35%,0 28%,0 7%)}
+.dbl .pips i.on::before{--b:linear-gradient(#1d2224 21%,var(--band) 21% 79%,#1d2224 79%);background:var(--b) 1px 1px/calc(100% - 2px) calc(35% - 2px) no-repeat,var(--b) 1px calc(100% - 1px)/calc(100% - 2px) calc(35% - 2px) no-repeat,linear-gradient(#0d1112 0 0) 0 0/100% 35% no-repeat,linear-gradient(#0d1112 0 0) 0 100%/100% 35% no-repeat,linear-gradient(light-dark(#0d1112,#8b979c) 0 0) 50% 50%/max(2px,30%) 50% no-repeat}
+.dbl .pips i.nx{filter:drop-shadow(1px 0 #0d1112) drop-shadow(-1px 0 #0d1112) drop-shadow(1.5px 0 var(--band)) drop-shadow(-1.5px 0 var(--band)) drop-shadow(0 1.5px var(--band)) drop-shadow(0 -1.5px var(--band))}
+/* 모습 고르기 */
+.lk{margin:4px 0 20px}.lk .seg button{display:flex;align-items:center;justify-content:center;gap:8px}.lk .seg svg{width:26px;height:26px;stroke:none;fill:currentColor}
+.cell .hnd{font-size:14px;color:var(--soft);line-height:1}
+/* 운동 이름 끝의 >: 줄이 바뀌어도 마지막 글자 옆에 */
+.exn .nb{white-space:nowrap}.big .exn .nb .cv{display:inline-block;margin:0 0 0 6px;vertical-align:.12em}
+/* 못 알아들었으면 넣을 것이 없어요. 마이크 자리는 그대로 */
+dialog.say[data-say=lost] .dk .two{visibility:hidden}

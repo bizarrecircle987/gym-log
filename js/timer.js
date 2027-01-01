@@ -4,7 +4,8 @@
    '화면이 꺼져도 울리기'(keep)는 아주 조용한 소리를 틀어 Chrome이 멈추지 않게 부탁해요. 대신 듣던 음악이 멈출 수 있어서 처음엔 꺼 둬요. */
 (function () {
 'use strict';
-var KEY = 'gym.rest', LATE = 5000, KEEP = 15 * 6e4;
+var KEY = 'gym.rest', LATE = 5000, KEEP = 15 * 6e4, BACK = 6e4;
+var VOL = [.3, .6, 1, 1.25, 1.55], vol = function () { return 3; }, out = null; // 설정의 알람 세기 1~5. 3이 원래 크기
 var s = null, cfg = function () { return {}; }, paint = function () { }, tick = 0, ac = null, lock = null, asking = false, mem = null, label = function () { return {}; }, act = function () { }, armed = '', sent = 0, looking = false, hum = null, humFor = 0, hush = false;
 function num(v) { return typeof v === 'number' && isFinite(v); }
 function read() {
@@ -15,7 +16,7 @@ function read() {
 function write() { mem = s; try { if (s) localStorage.setItem(KEY, JSON.stringify(s)); else localStorage.removeItem(KEY); } catch (e) { } }
 function view() { // 화면이 그릴 것만
   if (!s) return null; var now = Date.now(), left = s.hold != null ? s.hold : s.end - now;
-  return { phase: s.ended != null ? 'ended' : s.ready ? 'ready' : s.hold != null ? 'hold' : left > 0 ? 'run' : 'over', left: Math.max(0, Math.ceil(left / 1000)), frac: Math.max(0, Math.min(1, left / 1000 / s.len)), rested: Math.max(0, Math.round((now - s.start) / 1000)), prev: s.prev };
+  return { phase: s.ended != null ? 'ended' : s.ready ? 'ready' : s.hold != null ? 'hold' : left > 0 ? 'run' : 'over', left: Math.max(0, Math.ceil(left / 1000)), frac: Math.max(0, Math.min(1, left / 1000 / s.len)), rested: Math.max(0, Math.round((now - s.start) / 1000)), prev: s.prev, since: Math.max(0, Math.round((now - (s.ended != null ? s.ended : s.ready ? s.start : s.end)) / 1000)) }; // since: 이 상태가 된 지 몇 초
 }
 function start(len, ids) {
   if (!cfg().on) return; var now = Date.now(), prev = s ? Math.round((now - s.start) / 1000) : null;
@@ -26,7 +27,7 @@ function ready(len, ids) {
   if (!cfg().on) return; var now = Date.now();
   s = { start: now, end: now + len * 1000, len: len, hold: len * 1000, rang: false, prev: !s ? null : s.ready ? s.prev : Math.round((now - s.start) / 1000), ready: true, ids: ids || [] }; write(); go();
 }
-/* 운동 시작: 쉬기를 끝내요. 잘못 눌렀으면 5분 안에 남은 만큼 이어서 쉴 수 있어요 */
+/* 운동 시작: 쉬기를 끝내요. 잘못 눌렀으면 1분 안에 남은 만큼 이어서 쉴 수 있어요 */
 function end() {
   if (!s || s.ready || s.ended != null) return; var now = Date.now(), left = s.hold != null ? s.hold : s.end - now;
   if (left < 1000) { s = null; } else { s.hold = left; s.ended = now; } write(); go();
@@ -42,7 +43,7 @@ function toggle() { if (!s || s.ready || s.ended != null) return; var now = Date
 function stop() { s = null; write(); go(); }
 function go() { clearInterval(tick); if (s) tick = setInterval(step, 250); step(); }
 function step() {
-  if (s && (s.ready && Date.now() - s.start > KEEP || s.ended != null && Date.now() - s.ended > 3e5)) { s = null; write(); clearInterval(tick); }
+  if (s && (s.ready && Date.now() - s.start > KEEP || s.ended != null && Date.now() - s.ended > BACK)) { s = null; write(); clearInterval(tick); }
   if (s && s.hold == null) {
     var over = Date.now() - s.end;
     if (over > KEEP) { s = null; write(); clearInterval(tick); }
@@ -95,11 +96,13 @@ function keep() {
 function unlock() { if (!cfg().on || !cfg().sound) return; try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { } }
 function beep() {
   unlock(); if (!ac) return; var t = ac.currentTime + .02;
+  if (out) out.gain.setTargetAtTime(0, ac.currentTime, .01); // 앞 소리는 접어요: 겹쳐서 깨지지 않게
+  out = ac.createGain(); out.gain.value = VOL[vol() - 1] || 1; out.connect(ac.destination);
   [0, .22, .44].forEach(function (d, i) {
     [i < 2 ? 880 : 1318, i < 2 ? 1760 : 2637].forEach(function (f, k) {
       var o = ac.createOscillator(), g = ac.createGain(), l = i < 2 ? .16 : .5; o.frequency.value = f;
       g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(k ? .12 : .5, t + d + .01); g.gain.exponentialRampToValueAtTime(.001, t + d + l);
-      o.connect(g).connect(ac.destination); o.start(t + d); o.stop(t + d + l + .02);
+      o.connect(g).connect(out); o.start(t + d); o.stop(t + d + l + .02);
     });
   });
 }
@@ -121,7 +124,7 @@ function awake() {
 function touch() { unlock(); if (hum && hum.paused && humFor && !hum.currentTime) hum.play().catch(function () { }); }
 function sync() { s = cfg().on ? read() : null; go(); }
 function init(o) {
-  cfg = o.cfg; paint = o.paint; label = o.label || label; act = o.open || act;
+  cfg = o.cfg; vol = o.vol || vol; paint = o.paint; label = o.label || label; act = o.open || act;
   s = cfg().on ? read() : null; var h = /^#rest-(start|more)-(\d+)$/.exec(location.hash); // 닫혀 있던 앱을 알림에서 열었을 때
   if (h) { history.replaceState(null, '', location.pathname + location.search); if (h[1] === 'start') { if (s && s.end === +h[2]) end(); } else more(+h[2], Date.now() + 3e4); }
   if (document.hidden) go(); else back();

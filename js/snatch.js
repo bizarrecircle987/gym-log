@@ -22,7 +22,7 @@ const rect = e => { const r = e.getBoundingClientRect(); return { x: r.left, y: 
 const NAME = '.exn h2,.mn', KG = '.kg,.mk', DOT = '.st[data-key],.pips i', BLOCK = '.sts,.wl,.fold', own = (s, x) => $$(s, x).filter(e => !e.closest('.was'));
 const fs = e => parseFloat(getComputedStyle($('.nu,.bw', e) || e).fontSize) * (e.offsetWidth ? e.getBoundingClientRect().width / e.offsetWidth : 1), secs = () => $$('.ex', day);
 /* 무게는 글자마다: 숫자와 kg의 크기 비가 한 줄과 큰 것에서 달라요 */
-const bits = k => [...k.children].map(e => { const r = rect(e), c = getComputedStyle(e), z = e.offsetHeight ? r.h / e.offsetHeight : 1, pad = (parseFloat(c.paddingTop) - parseFloat(c.paddingBottom)) / 2; return { e, x: r.cx, y: r.cy + pad * z, pad, f: parseFloat(c.fontSize) * z }; });
+const bits = k => [...k.children].filter(e => !e.classList.contains('hs')).map(e => { const r = rect(e), c = getComputedStyle(e), z = e.offsetHeight ? r.h / e.offsetHeight : 1, pad = (parseFloat(c.paddingTop) - parseFloat(c.paddingBottom)) / 2; return { e, x: r.cx, y: r.cy + pad * z, pad, f: parseFloat(c.fontSize) * z }; });
 const shot = () => new Map(secs().map(x => { const n = $(NAME, x), k = $(KG, x), min = x.classList.contains('min'); return [x.dataset.ex, { min, at: rect(x), n: { ...rect(n), f: fs(n) }, k: { ...rect(k), f: fs(k), b: bits(k) }, p: own(DOT, x).map(rect), pad: parseFloat(getComputedStyle(n).paddingTop), ...(min ? { row: $('button', x) } : { s: $$(BLOCK, x).map(rect) }) }]; }));
 
 // ── 옛 자리 → 새 자리
@@ -49,11 +49,11 @@ function flip(was, m = OPEN, at = 0) {
     if (up) return dots.forEach(([e]) => move(e, t => ({ opacity: t < m.land ? 0 : 1, transform: `scale(${kf(t, [[m.land, 1.16], [m.land + 100, 1, 'o']])})` }))); // 바벨 그림이 날아와 이 칸들이 돼요
     /* 다음 바벨: 줄에서 들려 거치대 위로 갔다가 뚝 내려앉아요 */
     const D = m.down, g = down ? t => kf(t, [[m.hold + 70, 0], [D - 72, 1, 'io']]) : q, high = down ? Math.min(24, Math.max(15, ...dots.map(([, r]) => (blocks[0][1].h - r.h) / 2))) : 0, J = down ? t => kf(t, [[m.hold, 0], [D - 72, -high, 'io'], [D, 0, 'i'], [D + 32, -high * .14, 'o'], [D + 64, 0, 'i']]) : () => 0;
-    dots.forEach(([e, r], i) => { const f = a.p[i]; if (!f) return; const X = num(e, '--x'); move(e, t => { const u = 1 - g(t), z = { transform: `translate3d(${(X + (f.cx - r.cx) * u).toFixed(2)}px,${((f.cy - r.cy) * u + J(t)).toFixed(2)}px,0) scale(${1 + (f.w / r.w - 1) * u},${1 + (f.h / r.h - 1) * u})` }; if (swap) z.opacity = t < m.hold ? 0 : 1; return z; }); });
+    dots.forEach(([e, r], i) => { const f = a.p[i]; if (!f) return; const X = num(e, '--x'), low = !min && x.classList.contains('dbl') ? (r.h - f.h) / 2 : 0; /* 덤벨은 발밑이 기준점 */ move(e, t => { const u = 1 - g(t), z = { transform: `translate3d(${(X + (f.cx - r.cx) * u).toFixed(2)}px,${((f.cy - r.cy - low) * u + J(t)).toFixed(2)}px,0) scale(${1 + (f.w / r.w - 1) * u},${1 + (f.h / r.h - 1) * u})` }; if (swap) z.opacity = t < m.hold ? 0 : 1; return z; }); });
     if (min) return; const late = t => ({ opacity: m.late(t) });
-    $$('.sts', x).forEach((s, i) => { const c = rect(s).cy, from = a.p.length ? a.p[0].cy - c : a.n.cy - c; ['::before', '::after'].forEach(p => move(s, t => ({ opacity: m.bar(t), transform: `translateY(${(from * (1 - g(t)) + J(t)).toFixed(2)}px)` }), p));
-      const d = m.rack && !i ? m.rack.cy - c : null; $$('.post,.cup', s).forEach(e => move(e, d == null ? late : t => ({ transform: `translateY(${(d * (1 - m.q(t)) + (down && e.className === 'cup' ? kf(t, [[D, 0], [D + 14, 3, 'o'], [D + 56, 0, 'io']]) : 0)).toFixed(2)}px)` }))); });
-    [$('.cv', x), $('.fold', x), ...$$('.wl', x)].forEach(e => e && move(e, late));
+    $$('.sts', x).forEach((s, i) => { const c = rect(s).cy, from = a.p.length ? a.p[0].cy - c : a.n.cy - c, db = x.classList.contains('dbl'), keep = db && m.rackDb && m.rack && !i ? m.rack.cy + m.rack.h / 2 - rect(s).y - rect(s).h : null; if (db) ['::before', '::after'].forEach(p => move(s, t => ({ opacity: keep == null ? m.bar(t) : 1, transform: `translateY(${((keep || 0) * (1 - m.q(t)) + (down ? kf(t, [[D, 0], [D + 14, 3, 'o'], [D + 56, 0, 'io']]) : 0)).toFixed(2)}px)` }), p)); else ['::before', '::after'].forEach(p => move(s, t => ({ opacity: m.bar(t), transform: `translateY(${(from * (1 - g(t)) + J(t)).toFixed(2)}px)` }), p));
+      const d = m.rack && !i ? m.rack.cy - c : null; $$('.post,.cup', s).forEach(e => move(e, d == null ? late : t => ({ transform: `translateY(${((d + (e.className === 'cup' && m.rackDb !== x.classList.contains('dbl') ? (m.rackDb ? 1 : -1) * (s.offsetHeight / 2 - 10) : 0)) * (1 - m.q(t)) + (down && e.className === 'cup' ? kf(t, [[D, 0], [D + 14, 3, 'o'], [D + 56, 0, 'io']]) : 0)).toFixed(2)}px)` }))); });
+    [$('.cv', x), $('.hs', x), $('.fold', x), ...$$('.wl', x)].forEach(e => e && move(e, late));
   });
 }
 /* 움직이는 도중에 다시 그렸으면 그 자리부터 이어 가요 */
@@ -63,14 +63,16 @@ function again(moved) { const t = performance.now(); if (!moved && live && t - l
 const plain = e => { [e, ...$$('*', e)].forEach(x => { Object.keys(x.dataset).forEach(k => delete x.dataset[k]); x.removeAttribute('aria-label'); if (x.tagName === 'BUTTON') x.tabIndex = -1; }); return e; };
 function take(el, kg) { // 다시 그리기 전에 떠 둬요
   const g = el.cloneNode(true), at = rect(el), big = el.classList.contains('big'); $$('.was', g).forEach(x => x.remove()); plain(g); g.classList.remove('hold', 'busy'); g.classList.add('gh'); $$('.did', g).forEach(x => x.classList.remove('did')); $$('.next', g).forEach(x => { x.style.zIndex = 0; }); $$('.inc', g).forEach(x => x.remove());
-  return { g, at, big, kg: Math.max(...kg.map(k => Math.abs(k) || 40), 1), vars: ['--rh', '--rk'].map(k => [k, day.style.getPropertyValue(k)]), airy: day.classList.contains('airy'), rack: big && rect($('.sts', el)), stay: !!kg.length };
+  return { g, at, big, kg: Math.max(...kg.map(k => Math.abs(k) || 40), 1), vars: ['--rh', '--rk'].map(k => [k, day.style.getPropertyValue(k)]), airy: day.classList.contains('airy'), db: el.classList.contains('dbl'), rack: big && rect($('.sts', el)), stay: !!kg.length };
 }
 function lay(o, T) { const { g, at, vars } = o; fx.style.transform = ''; base = box.scrollTop; const f = rect(fx); vars.forEach(([k, v]) => v && g.style.setProperty(k, v)); g.classList.toggle('airy', o.airy); g.style.cssText += `;left:${at.x - f.x}px;top:${at.y - f.y}px;width:${at.w}px;height:${at.h}px`; fx.append(g); setTimeout(() => g.remove(), T); }
 let base = 0;
 /* 봉과 원판을 따로 떼어 놓아요. keep: 거치대를 다음 운동이 이어받지 않으면 여기서 옅어져요 */
+/* 덤벨: 선반은 남고 덤벨만 하나씩 채어 올라가요. 다음도 덤벨이면 선반을 그대로 이어받아요 */
 function parts(g, rack) {
+  const db = g.classList.contains('dbl'); if (db && !$('.ex.big.dbl', day)) { g.classList.add('sh'); $$('.sts', g).forEach(s => ['::before', '::after'].forEach(p => run(s, 220, t => ({ opacity: kf(t, [[80, 1], [220, 0]]) }), p))); }
   if (rack) $$('.post,.cup', g).forEach(q => q.remove()); else $$('.post,.cup', g).forEach(q => fade(q, 80, 220)); fade($('.fold', g), 0, 50); $$('.wl', g).forEach(e => fade(e, 0, 50));
-  return $$('.sts', g).map(s => { const bar = document.createElement('i'), col = document.createElement('i'); bar.className = 'gb'; col.className = 'gc'; s.prepend(bar, col); const p = $$('.st', s); return { s, bar, col, p, x: p.map(e => num(e, '--x')), w: p.map(e => num(e, '--w')), h: s.offsetHeight, W: s.offsetWidth, top: s.offsetTop }; });
+  return $$('.sts', g).map(s => { const bar = document.createElement('i'), col = document.createElement('i'); bar.className = 'gb'; col.className = 'gc'; s.prepend(bar, col); const p = $$('.st', s); return { db, s, bar, col, p, x: p.map(e => num(e, '--x')), w: p.map(e => num(e, '--w')), h: s.offsetHeight, W: s.offsetWidth, top: s.offsetTop }; });
 }
 const tilt = t => kf(t, [[0, 0], [60, .8, 'o'], [125, 3.2, 'io'], [215, -2.5, 'io'], [300, -4]]), DIP = 75, dip = t => 5 * E.o(Math.min(1, t / 60)), rattle = (i, t) => kf(t, [[75, 0], [108 + i * 4, 4 + i, 'o'], [140 + i * 5, -1, 'io'], [165 + i * 5, 0]]), spread = (i, t) => kf(t, [[60, 0], [110, i * 1.2, 'o'], [165, 0, 'io']]);
 const grab = kg => { CL.at('hit', kg, 0, .4); CL.at('slide', kg, 70); };
@@ -81,7 +83,8 @@ function out(o, was) {
   const a = big ? 205 : 120, b = big ? 375 : 240, m = shutter(a, b), rack = big && !!$('.ex.big', day) && o.rack; lay(o, 640);
   if (big) {
     fade($('header', g), 60, 110); const G = .0125, Y = t => t < DIP ? dip(t) : 5 - G * (t - DIP) ** 2;
-    parts(g, rack).forEach(({ bar, col, p, x, w, h, top }) => { const T = Math.min(620, DIP + Math.sqrt((o.at.y + top + h + 80) / G)), on = (cx, t) => Y(t) + Math.sin(tilt(t) * Math.PI / 180) * cx; if (!(T > 0)) return;
+    parts(g, rack).forEach(({ db, bar, col, p, x, w, h, top }) => { const T = Math.min(620, DIP + Math.sqrt((o.at.y + top + h + 80) / G));
+      if (db) return p.forEach((e, i) => { const q = i * 16, side = i % 2 ? 1 : -1; run(e, T + q, t => { const u = Math.max(0, t - q); return { transform: tf(x[i], u < 45 ? 3 * E.o(u / 45) : 3 - G * (u - 45) ** 2, kf(u, [[0, 0], [60, side * 1.5, 'io'], [300, -side * 7, 'o']])) }; }); }); const on = (cx, t) => Y(t) + Math.sin(tilt(t) * Math.PI / 180) * cx; if (!(T > 0)) return;
       run(bar, T, t => ({ transform: tf(0, Y(t), tilt(t)) })); run(col, T, t => ({ transform: tf(0, on(33, t), tilt(t)) })); p.forEach((e, i) => run(e, T, t => ({ transform: tf(x[i] + spread(i, t), on(x[i] + w[i] / 2, t) + rattle(i, t), tilt(t)) }))); });
     grab(kg); CL.at('kung', kg, b, 1); buzz(beat([[70, 14], [b, 28]]));
   } else {
@@ -89,7 +92,7 @@ function out(o, was) {
     run(p, 190, t => ({ transform: tf(0, t < 45 ? 3 * E.o(t / 45) : 3 - .0068 * (t - 45) ** 2, kf(t, [[0, 0], [45, 1.5], [90, 5, 'io'], [190, -7, 'io']])), opacity: kf(t, [[95, 1], [165, 0]]) })); run(bar, 16, t => ({ opacity: t / 16 }));
     CL.at('slide', 15, 40, .8); CL.at('kung', 10, b, .7); buzz(beat([[40, 8], [b, 14]]));
   }
-  if (secs().length) flip(was, { ...m, rack }); else run(day.firstElementChild, b, t => ({ opacity: kf(t, [[a, 0], [b, 1]]) })).onfinish = free;
+  if (secs().length) flip(was, { ...m, rack, rackDb: o.db }); else run(day.firstElementChild, b, t => ({ opacity: kf(t, [[a, 0], [b, 1]]) })).onfinish = free;
 }
 /* 한 운동을 다 하면: 그 바벨이 채어 올라가며 작아져 제 줄의 칸이 되고, 다음 바벨이 거치대에 탁. 다음이 없으면 조용한 목록만 */
 const LAND = 300, CLACK = 460;
@@ -97,14 +100,14 @@ function next(o, ex, was, kg2) {
   const to = secs().find(x => x.dataset.ex === ex), big = $('.ex.big', day); if (calm()) { if (big) CL.at('hit', kg2, 0, .8); return; }
   const pips = to ? $$('.pips i', to).map(rect) : [], rise = t => t < DIP ? 0 : Math.min(1, ((t - DIP) / (LAND - DIP)) ** 2); $('header', o.g).style.visibility = 'hidden'; lay(o, LAND + 34);
   const f = rect(o.g), end = pips.length ? { x: Math.min(...pips.map(r => r.x)) - 9, r: Math.max(...pips.map(r => r.r)) + 9, y: pips.reduce((s, r) => s + r.cy, 0) / pips.length } : null; let n = 0;
-  if (end) parts(o.g, big).forEach(({ bar, col, p, x, w, h, W, top }) => {
-    const c = f.y + top + h / 2, near = t => 1 - rise(t), R = t => tilt(t) * near(t), J = (cx, t) => (dip(t) + Math.sin(R(t) * Math.PI / 180) * cx) * near(t);
-    const to = (e, x0, wd, ht, r, extra) => run(e, LAND, t => { const u = rise(t), v = u ** .65; /* 먼저 작아져 무게 숫자를 비켜 가요 */ return { transform: `translate3d(${(x0 + (r.cx - f.x - wd / 2 - x0) * v + (extra ? spread(extra - 1, t) : 0)).toFixed(2)}px,${((r.cy - c) * u + J(x0 + wd / 2, t) + (extra ? rattle(extra - 1, t) * near(t) : 0)).toFixed(2)}px,0) rotate(${R(t).toFixed(3)}deg) scale(${1 + (r.w / wd - 1) * v},${1 + (r.h / ht - 1) * v})`, opacity: extra ? 1 : Math.min(1, (1 - u) * 4) }; });
-    p.forEach((e, i) => { const r = pips[n++]; if (r) { to(e, x[i], w[i], num(e, '--h'), r, i + 1); fade($('.c', e), 70, 190); } });
+  if (end) parts(o.g, big).forEach(({ db, bar, col, p, x, w, h, W, top }) => {
+    const C = f.y + top + h / 2, c = C, near = t => 1 - rise(t), R = t => tilt(t) * near(t), J = (cx, t) => (dip(t) + (db ? 0 : Math.sin(R(t) * Math.PI / 180) * cx)) * near(t);
+    const to = (e, x0, wd, ht, r, extra, c = C) => run(e, LAND, t => { const u = rise(t), v = u ** .65; /* 먼저 작아져 무게 숫자를 비켜 가요 */ return { transform: `translate3d(${(x0 + (r.cx - f.x - wd / 2 - x0) * v + (extra ? spread(extra - 1, t) : 0)).toFixed(2)}px,${((r.cy - c) * u + J(x0 + wd / 2, t) + (extra ? rattle(extra - 1, t) * near(t) : 0)).toFixed(2)}px,0) rotate(${R(t).toFixed(3)}deg) scale(${1 + (r.w / wd - 1) * v},${1 + (r.h / ht - 1) * v})`, opacity: extra ? 1 : Math.min(1, (1 - u) * 4) }; });
+    p.forEach((e, i) => { const r = pips[n++]; if (r) { const ht = num(e, '--h'); if (db) e.style.transformOrigin = '50% 50%'; to(e, x[i], w[i], ht, r, i + 1, db ? f.y + top + h - 10 - ht / 2 : C); fade($('.c', e), 70, 190); } });
     const L = -60, wd = W - 34 + 60; bar.style.cssText = `left:0;right:auto;width:${wd}px;transform-origin:50% 50%`; to(bar, L, wd, 20, { cx: (end.x + end.r) / 2, cy: end.y, w: end.r - end.x, h: 4 }); col.style.left = 0; run(col, LAND, t => { const u = rise(t), v = u ** .65; return { transform: `translate3d(${(26 + (end.x - f.x + 4 - 26) * v).toFixed(2)}px,${((end.y - c) * u + J(33, t)).toFixed(2)}px,0) rotate(${R(t).toFixed(3)}deg) scale(${1 - .8 * v})`, opacity: 1 - u * u }; });
   });
-  grab(o.kg); if (big) { CL.at('hit', kg2, CLACK, 1); buzz(beat([[70, 14], [CLACK, 28]])); } else buzz(beat([[70, 14]]));
-  const m = big ? { ...shutter(140, 320), T: CLACK + 84, rack: o.rack, down: CLACK, late: t => kf(t, [[340, 0], [CLACK, 1]]), bar: t => kf(t, [[290, 0], [385, 1]]) } : { T: 420, hold: 0, q: t => kf(t, [[120, 0], [400, 1, 'io']]), late: OPEN.late, bar: OPEN.bar };
+  grab(o.kg); if (big) { if (big.classList.contains('dbl')) { CL.at('kung', kg2, CLACK, .8); CL.at('hit', kg2, CLACK, .4); } else CL.at('hit', kg2, CLACK, 1); buzz(beat([[70, 14], [CLACK, 28]])); } else buzz(beat([[70, 14]]));
+  const m = big ? { ...shutter(140, 320), T: CLACK + 84, rack: o.rack, rackDb: o.db, down: CLACK, late: t => kf(t, [[340, 0], [CLACK, 1]]), bar: t => kf(t, [[290, 0], [385, 1]]) } : { T: 420, hold: 0, q: t => kf(t, [[120, 0], [400, 1, 'io']]), late: OPEN.late, bar: OPEN.bar };
   flip(was, { ...m, up: end && ex, rise, land: LAND });
 }
 
@@ -113,6 +116,8 @@ let H = null; // {get → .sts, A 높이, k 빠르기, y0 r0 이어받은 자리
 function at(h, t) { const { A, k } = h, v = t / k, d = kf(t, [[0, 1], [70, 0, 'o']]), q = A / 15; return { y: kf(v, [[0, 0], [90, -A, 'o'], [180, 0, 'i'], [235, -A / 3, 'o'], [290, 0, 'i']]) + h.y0 * d, r: kf(v, [[0, 0], [95, -3.4 * q, 'o'], [180, .7 * q, 'i'], [240, -q, 'o'], [300, .2 * q, 'i'], [335, 0]]) + h.r0 * d }; }
 function paint() {
   const h = H, s = h.get(), t = performance.now() - h.t0; if (!s || calm()) return; const f = t => { const p = at(h, t); return { translate: `0 ${p.y.toFixed(2)}px`, rotate: `${p.r.toFixed(3)}deg` }; }, go = (e, ps) => { run(e, h.T, f, ps, t).onfinish = free; };
+  if (s.closest('.dbl')) { step = 8; const L = $$('.st:not(.inc)', s); L.forEach((e, i) => { const q = (L.length - 1 - i) * 12, m = h.A * .28 * .8 ** (L.length - 1 - i); run(e, h.T, t => ({ rotate: `${kf(t - q, [[0, 0], [60, -m, 'o'], [150, m * .5, 'io'], [230, 0, 'io']]).toFixed(3)}deg`, translate: `0 ${kf(t - q, [[0, 0], [60, -m * .8, 'o'], [120, 0, 'i']]).toFixed(2)}px` }), undefined, t).onfinish = free; });
+    ['::before', '::after'].forEach(p => run(s, h.T, t => ({ transform: `translateY(${kf(t, [[0, 2], [60, -h.A * .3, 'o'], [150, .8, 'io'], [230, 0, 'io']]).toFixed(2)}px)` }), p, t).onfinish = free); return; } // 한 개를 들어 올리면 눌렸던 선반이 살짝 올라와요
   step = 8; go(s, '::before'); go(s, '::after'); $$('.st:not(.inc)', s).forEach(e => go(e)); const b = 180 * h.k; run($('.cup', s), h.T, t => ({ translate: `0 ${kf(t, [[b, 0], [b + 15, h.A / 5, 'o'], [b + 55, 0, 'io']]).toFixed(2)}px` }), undefined, t).onfinish = free;
 }
 /* get: 그 봉(.sts), share: 뺀 원판이 전체에서 차지한 몫 0~1. 남은 원판이 이름과 숫자에 닿지 않을 만큼만 튀어요 */

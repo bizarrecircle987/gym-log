@@ -4,6 +4,7 @@
 (() => {
 'use strict';
 const IDLE = 3e4, VOICES = 10, KINDS = 3, REF = 60, LOUD = 1.25;
+const VOL = [.3, .6, 1, 1.35, 1.8]; // 설정의 세기 1~5. 3이 원래 크기
 /* 이름: [시작, 길이] 초. L 가벼움 · M 중간 · H 무거움 · V 아주 무거움 */
 const MAP = {"A":{"L0":[0.1,0.42],"L1":[0.55,0.42],"L2":[1.0,0.42],"M0":[1.45,0.55],"M1":[2.03,0.55],"M2":[2.61,0.55],"H0":[3.19,0.72],"H1":[3.94,0.72],"H2":[4.69,0.72],"V0":[5.44,0.9],"V1":[6.37,0.9],"V2":[7.3,0.9],"l0":[8.23,0.46],"l1":[8.72,0.46],"l2":[9.21,0.46],"h0":[9.7,0.6],"h1":[10.33,0.6],"h2":[10.96,0.6],"d0":[11.59,0.3]},"kung":{"kL0":[0.1,0.44],"kL1":[0.57,0.44],"kL2":[1.04,0.44],"kM0":[1.51,0.6],"kM1":[2.14,0.6],"kM2":[2.77,0.6],"kH0":[3.4,0.78],"kH1":[4.21,0.78],"kH2":[5.02,0.78],"kV0":[5.83,1.0],"kV1":[6.86,1.0],"kV2":[7.89,1.0],"tL0":[8.92,0.15],"tL1":[9.1,0.15],"tL2":[9.28,0.15],"tM0":[9.46,0.18],"tM1":[9.67,0.18],"tM2":[9.88,0.18],"tH0":[10.09,0.21],"tH1":[10.33,0.21],"tH2":[10.57,0.21],"tV0":[10.81,0.24],"tV1":[11.08,0.24],"tV2":[11.35,0.24]}};
 const OF = {}; for (const f in MAP) for (const n in MAP[f]) OF[n] = f; // 어느 파일에 있는지
@@ -19,7 +20,7 @@ const RANGE = 4; function gate(v) { const a = Math.abs(v); return a <= .7 ? v : 
 const curve = () => Float32Array.from({ length: 8193 }, (_, i) => gate((i / 4096 - 1) * RANGE));
 const HERE = (typeof document !== 'undefined' && document.currentScript?.src || '').replace(/[^/]*\/[^/]*$/, 'snd/');
 
-let on = () => true, ac = null, bus = null, last = -1, lastKg = REF, idle = 0, live = [];
+let on = () => true, vol = () => 3, ac = null, bus = null, last = -1, lastKg = REF, idle = 0, live = [];
 const bufs = {}, wait = {}, prev = {};
 /* 미리 내려받고 풀어 둬요. 첫 터치 전에도 돼요. 실패하면 다음에 다시 해요 */
 const load = () => Promise.all(Object.keys(MAP).map(get)).then(a => a.every(Boolean));
@@ -43,6 +44,7 @@ function wake() {
 const full = () => Object.keys(MAP).every(k => bufs[k]);
 function sleep() { clearTimeout(idle); if (ac?.state === 'running') ac.suspend().catch(() => { }); }
 function play(name, ms, speed, gain) { // ms 뒤에 귀에 들리게: 소리 장치가 늦는 만큼 먼저 보내요
+  bus.gain.value = LOUD * (VOL[vol() - 1] || 1) / RANGE;
   const lag = Math.min(.12, ac.outputLatency || ac.baseLatency || 0), t = ac.currentTime + Math.max(0, ms / 1000 - lag), s = ac.createBufferSource(), g = ac.createGain(), f = OF[name], [at, len] = MAP[f][name];
   s.buffer = bufs[f]; s.playbackRate.value = speed; g.gain.value = gain; s.connect(g).connect(bus);
   const v = { t, name, stop(q) { try { const e = Math.max(ac.currentTime, q || 0); g.gain.setTargetAtTime(0, e, .006); s.stop(e + .04); } catch { } } };
@@ -72,7 +74,7 @@ function drop(kg, up, t0 = performance.now()) {
 }
 /* 바벨이 떠나고 앉는 소리(snatch.js): ms 뒤에, g 크기로. kind = hit 꽂힘·부딪힘 | slide 쇠 빠짐 | kung 큰 쿵 */
 function at(kind, kg, ms = 0, g = 1) { const big = kind === 'kung'; if (!ready(big ? 'kung' : 'A')) return null; const p = plan(kg, Math.random(), big ? BIG : kind === 'slide' ? SLIDE : HIT); api.log.push([kind, Math.round(performance.now() + ms), kg]); return play(pick(p.i), ms, p.speed, p.gain * g); }
-function init(f) { on = f || on; if (on()) load(); for (const k of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(k, wake, { capture: true, passive: true }); document.addEventListener('visibilitychange', () => { if (document.hidden) sleep(); }); }
-const api = { init, at, hit, slide, done, step, drop, load, MAP, plan, rate, soft, gate, ANCHOR, KINDS, get loaded() { return full(); }, get state() { return ac ? ac.state : 'none'; }, get voices() { return live.length; }, log: { a: [], push(x) { this.a.push(x); if (this.a.length > 60) this.a.shift(); } } };
+function init(f, v) { on = f || on; vol = v || vol; if (on()) load(); for (const k of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(k, wake, { capture: true, passive: true }); document.addEventListener('visibilitychange', () => { if (document.hidden) sleep(); }); }
+const api = { init, at, hit, slide, done, step, drop, load, MAP, plan, rate, soft, gate, ANCHOR, KINDS, VOL, get loaded() { return full(); }, get state() { return ac ? ac.state : 'none'; }, get voices() { return live.length; }, log: { a: [], push(x) { this.a.push(x); if (this.a.length > 60) this.a.shift(); } } };
 if (typeof window !== 'undefined') window.GymClack = api; if (typeof module !== 'undefined') module.exports = api;
 })();
