@@ -383,13 +383,13 @@ function toast(msg) { // 못 한 일만 알려요. 한 일은 화면에 그대�
   const t = $('#toast'); t.firstElementChild.textContent = msg; hideToast(); ($$('dialog[open]').pop() || document.body).append(t); // 창이 떠 있으면 그 안에 있어야 보여요
   try { t.showPopover(); } catch { } placeToast(); toastT = setTimeout(hideToast, 4000);
 }
-/* 알림 자리: 아래 줄(세트 끝·쉬기)과 손잡이는 어떤 때에도 가리지 않아요. 바로 위가 비어 있으면 거기, 원판이 있으면 맨 위 '오늘' 줄(누를 것이 없는 줄),
+/* 알림 자리: 아래 막대(세트 끝·쉬기)는 어떤 때에도 가리지 않아요. 바로 위가 비어 있으면 거기, 원판이 있으면 맨 위 '오늘' 줄(누를 것이 없는 줄),
    창에서는 창 바로 위. 아래 줄이 바뀌거나 창이 닫히면 다시 자리를 잡아요 */
 function placeToast() {
   const t = $('#toast'); if (!t.matches(':popover-open')) return; const d = t.closest('dialog'), H = innerHeight, h = t.offsetHeight, top = e => { const c = e?.getBoundingClientRect(); return c?.height ? c.top : H; };
   let y; if (d) { const f = top(d.querySelector('.f')), a = d.getBoundingClientRect().top; y = d.classList.contains('say') || a < h + 16 ? f - h - 8 : a - h - 8; }
   else {
-    const app = $('#app'), up = app.classList.contains('up'); y = Math.min(top($('#composer')), top($('#rest')), top($('#tabs')), up ? top($('#pull')) : H) - h - 8;
+    const app = $('#app'), up = app.classList.contains('up'); y = Math.min(top($('#rest')), top($('#tabs')), up || app.classList.contains('typing') ? top($('#pull')) : H) - h - 8;
     const free = v => ![...$$('main:not([hidden]) :is(button,summary,a,input)')].some(b => { const c = b.getBoundingClientRect(); return c.height && c.top < v + h && c.bottom > v; });
     if (!up && tab === 'log' && !app.classList.contains('typing') && !free(y)) { const c = $('#d-main').getBoundingClientRect(), v = Math.max(4, c.bottom - h); if (c.top >= 0 && free(v)) y = v; }
   }
@@ -417,7 +417,7 @@ function confirmSheet(title, text, yes, fn) {
   d.querySelector('#yes').onclick = () => { d.close(); fn(); }; return d;
 }
 /* 여러 세트를 한꺼번에 지우는 단추: 한 번 누르면 묻고, 잠깐 뒤에 한 번 더 눌러야 지워요 */
-function sure(b, fn) { let t = 0; const was = b.innerHTML; b.onclick = () => { if (!t) { t = performance.now(); setTimeout(() => { t = 0; b.classList.remove('sure'); b.innerHTML = was; }, 4000); b.classList.add('sure'); b.textContent = '한 번 더 누르면 지워요'; } else if (performance.now() - t > 400) fn(); }; }
+function sure(b, fn, more = '') { let t = 0; const was = b.innerHTML; b.onclick = () => { if (!t) { t = performance.now(); setTimeout(() => { t = 0; b.classList.remove('sure'); b.innerHTML = was; }, 4000); b.classList.add('sure'); b.textContent = '한 번 더 누르면 지워요' + more; } else if (performance.now() - t > 400) fn(); }; }
 
 // ── 세트 표기 (보조 턱걸이·딥스의 보조 무게는 음수로 저장돼요)
 const assisted = (e, kg) => kg < 0 || (/^assisted_/.test(e?.id || '') && !(kg > 0));
@@ -504,7 +504,7 @@ function swapEx(ex, to) {
   const sets = left.map((x, n) => ({ ...x, ...fit(x, n), id: null, ...(p.ah && { own: undefined }) })), have = p.items.findLast(i => i.ex === to), was = bigOf(t) === ex, f = folded(t);
   its().forEach(i => { i.sets = i.sets.filter(isDone); delete i.last; }); const at = p.items.findLastIndex(i => i.ex === ex);
   if (have) { have.sets.push(...sets); if (have.sets.length) delete have.last; } else p.items.splice(at + 1, 0, sets.length ? { ex: to, sets } : { ex: to, sets, last: fit(bare, 0) });
-  p.items = p.items.filter(i => i.sets.length || i.last); if (was) { clearTimeout(hopT); setBig(to, t, f); } setPlan(p); buzz(14); reseat = true; openAt = performance.now(); render();
+  p.items = p.items.filter(i => i.sets.length || i.last); if (was) { hopT = clearTimeout(hopT); setBig(to, t, f); } setPlan(p); buzz(14); reseat = true; openAt = performance.now(); render();
 }
 function swapSheet(ex) {
   const seen = {}; S.sets.forEach(s => { seen[s.ex] = 1; }); const have = $$('#day .ex').map(x => x.dataset.ex), kgs = id => { const s = lastOf(id)?.pop(), e = D.byId(id); return !s ? '' : s.kg ? `${sayKg(e, s)}${kgName(e, s)}kg` : setText(s); };
@@ -630,23 +630,26 @@ function place(ids, slot) {
 function toPlan(id) {
   const s = setById(id), t = today(); if (!s || s.date !== t) return; const p = getPlan() || { date: t, name: '', items: [] }; seat(p, [s.ex]);
   const x = p.items.flatMap(i => i.sets).find(x => x.id === id); if (!x) return; Object.assign(x, shape(s), { id: null }); onGoing(t); setPlan(p);
-  if (bigOf(t) === s.ex && !folded(t)) { clearTimeout(hopT); keepBig(s.ex, t); } removeIds([id]); // 다 한 운동이었으면 다시 이 운동 차례
+  if (bigOf(t) === s.ex && !folded(t)) { hopT = clearTimeout(hopT); keepBig(s.ex, t); } removeIds([id]); // 다 한 운동이었으면 다시 이 운동 차례
 }
 function doAll(ex) {
   rollover(); const p = getPlan(), o = openSlots(p).filter(o => o.ex === ex); if (!o.length) return;
   addSets(o.map(q => ({ ex, date: today(), kg: q.x.kg, reps: q.x.reps, sec: q.x.sec })), o.map(q => q.x)); setPlan(p); hopSoon();
 }
-let lateOff = ''; // 이 날까지의 것은 닫았어요
-function lateLine(tidy = true) { // tidy: 줄을 치워도 되는 때. 누르는 도중에는 화면을 밀지 않아요
-  const el = $('#late'), t = today(), p = !demo && day === t && late.length ? late[late.length - 1] : null; try { lateOff = localStorage.getItem('gym.lateoff') || lateOff; } catch { }
-  el.hidden = !p || lateOff >= p.date || hasToday() && (tidy || el.hidden); if (el.hidden) { el.innerHTML = ''; return; } const n = p.items.reduce((a, i) => a + i.sets.length, 0);
-  el.innerHTML = `<p><span>${p.date === shift(t, -1) ? '어제' : mdy(p.date) + '에'} 안 한 ${n}세트가 있어요</span><button class="ic" data-late="x" aria-label="닫기">${I.x}</button></p><div><button class="btn line sm" data-late="do">했어요</button><button class="btn line sm" data-late="del">지우기</button></div>`;
-  el.onclick = e => {
-    const k = e.target.closest('[data-late]')?.dataset.late; if (!k) return; if (k === 'x') { lateOff = p.date; try { localStorage.setItem('gym.lateoff', p.date); } catch { } return lateLine(); }
-    const off = () => { setLate(late.filter(q => q !== p)); lateLine(); }; if (k === 'del') return confirmSheet('지울까요?', `${p.date === shift(t, -1) ? '어제' : mdy(p.date) + '에'} 안 한 ${n}세트`, '지우기', off);
-    addSets(p.items.flatMap(i => i.sets.map(x => ({ ex: i.ex, date: p.date, kg: x.kg, reps: x.reps, sec: x.sec })))); off();
+const LATEOFF = 'gym.lateoff', LATEDAY = 'gym.lateday', jot = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }; let lateSeen = ''; // LATEOFF: 예전 버전에서 닫아 둔 날까지. LATEDAY: 이 줄이 나온 날 (그날은 백업 줄을 안 보여요)
+function lateLine(tidy = true) { // 아침의 한 줄 '어제 남은 11세트 ›'. tidy: 줄을 치워도 되는 때. 누르는 도중에는 화면을 밀지 않아요
+  const el = $('#late'), t = today(), p = !demo && day === t && late.length ? late[late.length - 1] : null, was = el.hidden;
+  el.hidden = !p || jot(LATEOFF) >= p.date || hasToday() && (tidy || el.hidden); if (el.hidden) { el.innerHTML = ''; if (!was) notice(); return; }
+  const say = `${p.date === shift(t, -1) ? '어제' : mdy(p.date) + '에'} 남은 ${p.items.reduce((a, i) => a + i.sets.length, 0)}세트`; if (lateSeen !== t) { lateSeen = t; try { localStorage.setItem(LATEDAY, t); } catch { } }
+  el.innerHTML = oneLine(say); notice();
+  el.firstChild.onclick = () => {
+    const off = () => { setLate(late.filter(q => q !== p)); lateLine(); };
+    pair(say, [...new Set(p.items.filter(i => i.sets.length).map(i => exName(i.ex)))].join(', '), '했어요', '지우기', () => { addSets(p.items.flatMap(i => i.sets.map(x => ({ ex: i.ex, date: p.date, kg: x.kg, reps: x.reps, sec: x.sec })))); off(); }, off);
   };
 }
+/* 첫 화면의 한 줄과 그 창: 큰 단추 하나, 그 밑에 글자 하나 */
+const oneLine = t => `<button class="ol"><span>${esc(t)}</span>${I.cv}</button>`;
+function pair(title, text, yes, no, a, b) { const d = sheet(title, `<p class="lead">${esc(text)}</p>`, `<button class="btn act" id="yes">${yes}</button><button class="quiet" id="no">${no}</button>`, { cls: 'ask' }); d.querySelector('#yes').onclick = () => { d.close(); a(); }; d.querySelector('#no').onclick = () => { d.close(); b(); }; }
 /* 예정한 세트를 끝내면(go) 바로 쉬어요. 재고 있었어도 처음부터. 예정이 더 없으면 시작하지 않고 단추만 */
 function rest(ids, go) { // 오늘, 한 가지 운동을 적었을 때만 쉬기 단추를 내놓아요 (지난 운동을 몰아 적을 때는 빼고). 이미 재고 있으면 그대로 둬요
   const a = ids.map(setById).filter(Boolean), r = cfg().rest; if (!r.on || !a.length || a.some(s => s.date !== today() || s.ex !== a[0].ex)) return;
@@ -678,13 +681,13 @@ const box = $('#logscroll'), rectOf = e => { const r = e.getBoundingClientRect()
 const SN = window.GymSnatch; // 움직임은 모두 js/snatch.js
 const rowEl = ex => $$('#day .ex').find(x => x.dataset.ex === ex), lifted = ex => { const el = tab === 'log' && rowEl(ex); return el && rows.has(ex) ? SN.take(el, rows.get(ex).qs.map(q => q.x.kg)) : null; };
 /* 다른 운동을 크게. 누른 줄은 손가락 밑에 그대로 있고, 다 보일 만큼만 움직여요. auto: 저절로 넘어갈 때는 보던 자리를 지켜요 */
-/* hand: 다 한 운동에서 다음 운동으로 넘어갈 때(저절로, 다음 운동, 운동 시작)만 바벨이 채어 올라가고 다음 바벨이 앉아요 */
+/* hand: 다 한 운동에서 다음 운동으로 넘어갈 때(저절로, 다음 운동)만 바벨이 채어 올라가고 다음 바벨이 앉아요 */
 function openBig(ex, auto, fold, key, hand) { // fold: 그 운동을 한 줄로 접기. 그 줄이 있던 자리에 남아요
-  clearTimeout(hopT); const from = folded() ? '' : bigOf(day); if (from === ex && !fold) return; const o = hand && !fold && from && rowEl(from)?.classList.contains('big') ? lifted(from) : null; setBig(ex, day, fold); openAt = performance.now();
+  hopT = clearTimeout(hopT); const from = folded() ? '' : bigOf(day); if (from === ex && !fold) return; const o = hand && !fold && from && rowEl(from)?.classList.contains('big') ? lifted(from) : null; setBig(ex, day, fold); openAt = performance.now();
   renderDay(was => {
-    const v = rectOf(box), top = v.y + 8, end = v.y + v.h - 8, el = ex && $$('#day .ex').find(x => x.dataset.ex === ex), seen = a => a && a.at.y + a.at.h > v.y && a.at.y < v.y + v.h;
-    if (el && (!auto || seen(was.get(from)))) { const r = rectOf(el); let y = auto || o && seen(was.get(from)) ? r.y : was.get(ex)?.at.y ?? r.y; y = Math.max(top, Math.min(y, end - r.h)); box.scrollTop += r.y - y; }
-    else { const x = $$('#day .ex').find(x => x.dataset.ex !== ex && seen(was.get(x.dataset.ex))); if (x) box.scrollTop += rectOf(x).y - was.get(x.dataset.ex).at.y; }
+    const v = rectOf(box), top = v.y + 8, end = v.y + v.h - 8, el = ex && $$('#day .ex').find(x => x.dataset.ex === ex), seen = (a, m = 0) => a && a.at.y + a.at.h > v.y + m && a.at.y < v.y + v.h;
+    if (el && (!auto || seen(was.get(from), 72))) { const r = rectOf(el); let y = auto || o && seen(was.get(from)) ? r.y : was.get(ex)?.at.y ?? r.y; y = Math.max(top, Math.min(y, end - r.h)); box.scrollTop += r.y - y; }
+    else { const x = $$('#day .ex').find(x => x.dataset.ex !== ex && (!auto || x.dataset.ex !== from) && seen(was.get(x.dataset.ex))); if (x) box.scrollTop += rectOf(x).y - was.get(x.dataset.ex).at.y; }
     if (fold) { const z = $$('#day .ex').pop(); if (rectOf(z).y + rectOf(z).h + box.scrollTop <= v.y + v.h) box.scrollTop = 0; } // 접어서 다 들어오면 하루를 처음부터
   }, o && (was => SN.next(o, from, was, rows.get(ex)?.last.kg)));
   cycle(); if (key) $$('#day .ex').find(x => x.dataset.ex === ex)?.querySelector('[data-big],.fold')?.focus({ preventScroll: true }); // 자판으로 눌렀으면 초점도 그 자리에
@@ -701,10 +704,10 @@ addEventListener('pointerdown', () => { early = performance.now() - openAt < 400
 ['pointerdown', 'pointerup', 'pointercancel'].forEach(t => addEventListener(t, e => { if (e.pointerType === 'mouse') { fingers = +(t === 'pointerdown'); stirAt = performance.now(); } }, true));
 box.addEventListener('scroll', () => { stirAt = performance.now(); }, { passive: true });
 function hopSoon(ms = REST1) {
-  clearTimeout(hopT); const t = today(), ex = bigOf(t), todo = openSlots(getPlan()); if (!ex || todo.some(o => o.ex === ex)) return;
+  hopT = clearTimeout(hopT); const t = today(), ex = bigOf(t), todo = openSlots(getPlan()); if (!ex || todo.some(o => o.ex === ex)) return;
   const to = nextSlot()?.ex || ''; if (folded(t)) { setBig(to, t, true); openAt = performance.now(); if (!to && tab === 'log' && day === t) { sweep = true; renderDay(); } return cycle(); } /* 접어 두었으면 차례만 넘어가요 */ keepBig(to, t);
   hopT = setTimeout(() => {
-    if (t !== today() || bigOf(t) !== ex || folded(t)) return; if (openSlots(getPlan()).some(o => o.ex === ex) || !S.sets.some(s => s.date === t && s.ex === ex)) return keepBig(ex, t);
+    hopT = 0; if (t !== today() || bigOf(t) !== ex || folded(t)) return; if (openSlots(getPlan()).some(o => o.ex === ex) || !S.sets.some(s => s.date === t && s.ex === ex)) return keepBig(ex, t);
     if (fingers || performance.now() - stirAt < 500 || document.querySelector('dialog[open]')) return hopSoon(300);
     const n = nextSlot()?.ex || ''; if (tab === 'log' && day === t) { sweep = true; openBig(n, true, false, false, true); } else { setBig(n, t); cycle(); }
   }, ms);
@@ -725,7 +728,7 @@ const plateVars = q => `--x:${q.x}px;--w:${q.w}px;--h:${q.h}px;--fs:${q.fs}px`;
 const labelHtml = b => b.labels.map(l => `<span${l.row ? ' class="r2"' : ''} style="left:${l.x}px">${esc(l.t)}</span>`).join('');
 const PERB = 8, layRow = (r, sets) => (r.db ? RK : B).lay(sets, { W: box.clientWidth, ref: r.ref, name: x => kgName(r.e, x), big: r.bh, real: handed(r.e) || RK.kind(r.e) === 'db' });
 /* 큰 봉의 키: 다른 줄들이 쓰고 남은 자리만큼. 자판이나 안내 줄 때문에 바뀌지 않게 가장 컸던 화면으로 재요 */
-let tall = [0, 0]; const roomOf = () => { if (tall[0] !== innerWidth) tall = [innerWidth, 0]; return (tall[1] = Math.max(tall[1], innerHeight)) - 176 - 136; }, bhOf = (n, sets, db) => { const free = roomOf() - (n - 1) * 57 - 200, b = Math.ceil(sets / PERB); return Math.round(b > 1 ? Math.max(db ? 146 : 120, Math.min(200, free / b)) : Math.max(156, Math.min(224, free))); };
+let tall = [0, 0]; const roomOf = () => { if (tall[0] !== innerWidth) tall = [innerWidth, 0]; return (tall[1] = Math.max(tall[1], innerHeight)) - 176 - 100; }, bhOf = (n, sets, db) => { const free = roomOf() - (n - 1) * 57 - 200, b = Math.ceil(sets / PERB); return Math.round(b > 1 ? Math.max(db ? 146 : 120, Math.min(200, free / b)) : Math.max(156, Math.min(224, free))); };
 const headKg = (e, x) => x.sec != null && !x.kg ? unit(...short(x.sec)) : kgHtml(e, x.kg, x.sec != null); // 시간만 재는 운동은 시간이 가장 큰 글자
 function exHtml(ex, ss, todo, last, isBig, n, nx) { // ss: 한 세트, todo: 아직 안 한 칸, last: 세트를 다 뺀 운동의 무게와 횟수, n: 이 날의 운동 수, nx: 접어 두었을 때 다음 칸
   const e = D.byId(ex), name = exName(ex), rec = new Map(ss.map(s => [s.id, s])), open = new Map(todo.map(o => [o.x, o])), seats = planOn(day)?.items.filter(i => i.ex === ex).flatMap(i => i.sets) || []; // 넣은 차례
@@ -757,7 +760,7 @@ function renderDay(moved, play = scene) { // moved: 다시 그린 뒤, 움직이
   $('#d-main').textContent = diff === 0 ? '오늘' : diff === 1 ? '어제' : diff === -1 ? '내일' : (day.slice(0, 4) === t.slice(0, 4) ? '' : day.slice(2, 4) + '년 ') + md(day);
   $('#d-main').classList.toggle('far', Math.abs(diff) > 1); $('#d-full').textContent = Math.abs(diff) > 1 ? `${WD[at(day).getDay()]}요일` : `${md(day)} ${WD[at(day).getDay()]}요일`;
   $('#d-cnt').innerHTML = p?.ah && !list.length ? todo.length ? `<i class="nu">${todo.length}</i><small>세트</small><span class="sr">예정</span>` : '' : list.length || todo.length ? `<b class="nu">${list.length}</b>${todo.length ? `<i class="nu" aria-hidden="true">/${list.length + todo.length}</i>` : ''}<small>세트</small>${todo.length ? `<span class="sr">했어요, 예정 ${todo.length}</span>` : ''}` : lay ? `<b class="nu">0</b><i class="nu">/${routineItems(lay).reduce((a, i) => a + i.sets.length, 0)}</i><small>세트</small>` : ''; // 한 것/오늘 모두
-  if (fresh || !$('#notice').hidden) notice(); if (fresh || !$('#late').hidden) lateLine(fresh || tidy); paintSync(); gripTip(); $('#d-now').hidden = day === t;
+  if (fresh || !$('#late').hidden) lateLine(fresh || tidy); if (fresh || !$('#notice').hidden) notice(); paintSync(); $('#d-now').hidden = day === t;
   draft.placeholder = day === t ? used() ? '오늘 한 운동' : '예) 벤치 60에 10개 3세트' : day > t ? `${near(day)} 할 운동` : `${md(day)}에 한 운동을 적어요`;
   rows.clear(); const g = byEx(list), seen = new Set(), l = [], loose = [], pre = [];
   if (p) for (const it of p.items) if (!seen.has(it.ex)) { seen.add(it.ex); const q = todo.filter(o => o.ex === it.ex), ss = g.get(it.ex) || [], x = [it.ex, ss, q, it.last]; if (ss.length || q.length || it.last) it.ts ? loose.push([it.ts, x]) : l.push(x); }
@@ -767,7 +770,7 @@ function renderDay(moved, play = scene) { // moved: 다시 그린 뒤, 움직이
     cycle();
     if (diff < 0) { const off = ownDay(day)?.off, rs = S.routines.filter(r => r.items.some(i => D.byId(i.ex))); // 앞날: 짜 둔 루틴을 누르면 바로 들어가요
       el.innerHTML = `<div class="empty">${off ? '<h2>쉬는 날</h2>' : ''}${rs.length ? `<h3>루틴</h3><div class="rows">${rs.map(r => `<button class="go" data-put="${r.id}"><span>${esc(r.name)}<em>${esc(exs(r))}</em></span></button>`).join('')}</div>` : ''}</div>`; }
-    else if (!used()) el.innerHTML = `<div class="empty"><h2>할 운동을 말해 보세요</h2><p>아래 손잡이를 위로 밀고 원판을 눌러 이렇게 말해요. 이 글을 눌러 봐도 돼요.</p><div class="eg">${EG.slice(0, 2).map(e => `<button data-eg="${esc(e)}">${esc(e)}</button>`).join('')}</div><button class="btn line wide" data-act="demo-on">예시 기록 둘러보기</button></div>`;
+    else if (!used()) el.innerHTML = `<div class="empty"><h2>할 운동을 말해 보세요</h2><p>아래 막대를 위로 밀고 이렇게 말해요</p><div class="eg">${EG.slice(0, 2).map(e => `<button data-eg="${esc(e)}">${esc(e)}</button>`).join('')}</div><button class="btn line wide" data-act="demo-on">예시 기록 둘러보기</button></div>`;
     else if (lay) el.innerHTML = laidHtml(lay);
     else {
       const prev = S.sets.reduce((m, s) => s.date < day && s.date > m ? s.date : m, '');
@@ -801,14 +804,11 @@ function doSlot(a, b, v) {
   if (v) Object.assign(x, v); const ex = p.items[a].ex, ids = addSets([{ ex, date: today(), kg: x.kg, reps: x.reps, sec: x.sec }], x, true); if (!ids.length) return;
   setPlan(p); hopSoon();
 }
-function slotSheet(a, b, dt = day) { // b가 있으면 그 세트만, 없으면 남은 세트 모두. 앞날에는 바꾸기만
+function slotSheet(a, b, dt = day) { // b가 있으면 그 세트만, 없으면 남은 세트 모두. 한 세트를 끝내는 것은 원판을 누르는 일이라 여기엔 없어요
   const p = planOn(dt), it = p?.items[a]; if (!it) return; const e = D.byId(it.ex), one = b != null, left = it.sets.filter(x => !done(x)), x = one ? it.sets[b] : left[0]; if (!x || done(x)) return;
-  const at0 = one && dt === day ? rows.get(it.ex)?.qs.findIndex(q => q.key === x.k) ?? -1 : -1, d = sheet(exName(it.ex) + (one ? ` · ${(at0 < 0 ? b : at0) + 1}번째 세트` : ''), `${steps(e, x)}${one || p.ah ? '' : `${left.length > 1 ? `<button class="btn line wide" id="sl-all">남은 ${left.length}세트 모두 했어요</button>` : ''}`}`, `${one && !p.ah ? '<button class="btn line grow" id="sl-ch">바꾸기</button>' : ''}<button class="btn act grow" id="ok">${p.ah ? one ? '바꾸기' : `${left.length}세트 바꾸기` : one ? '했어요' : `남은 ${left.length}세트 바꾸기`}</button>`);
+  const at0 = one && dt === day ? rows.get(it.ex)?.qs.findIndex(q => q.key === x.k) ?? -1 : -1, d = sheet(one ? `${(at0 < 0 ? b : at0) + 1}세트째` : exName(it.ex), `${steps(e, x)}${one || p.ah ? '' : `${left.length > 1 ? `<button class="btn line wide" id="sl-all">남은 ${left.length}세트 모두 했어요</button>` : ''}`}`, `<button class="btn act grow" id="ok">${one ? '바꾸기' : `${p.ah ? '' : '남은 '}${left.length}세트 바꾸기`}</button>`);
   bindForm(d);
-  d.querySelector('#ok').onclick = () => { const v = readSteps(d, assisted(e, x.kg)); if (!v) return; d.close(); if (p.ah) { const ks = (one ? [x] : left).map(y => y.k), q = planOn(dt); if (!q?.ah) return; q.items.forEach(i => i.sets.forEach(y => { if (ks.includes(y.k)) Object.assign(y, v, v.kg !== y.kg && { own: true }); })); setPlan(q); return renderDay(); } if (one) return doSlot(a, b, v); left.forEach(y => Object.assign(y, v)); setPlan(p); renderDay(); };
-  if (one && !p.ah) {
-    d.querySelector('#sl-ch').onclick = () => { const v = readSteps(d, assisted(e, x.kg)); if (!v) return; d.close(); Object.assign(x, v); setPlan(p); renderDay(); };
-  }
+  d.querySelector('#ok').onclick = () => { const v = readSteps(d, assisted(e, x.kg)); if (!v) return; d.close(); if (p.ah) { const ks = (one ? [x] : left).map(y => y.k), q = planOn(dt); if (!q?.ah) return; q.items.forEach(i => i.sets.forEach(y => { if (ks.includes(y.k)) Object.assign(y, v, v.kg !== y.kg && { own: true }); })); setPlan(q); return renderDay(); } (one ? [x] : left).forEach(y => Object.assign(y, v)); setPlan(p); renderDay(); };
   if (d.querySelector('#sl-all')) d.querySelector('#sl-all').onclick = () => { d.close(); doAll(it.ex); };
 }
 /* 다 한 운동의 무게를 누르면: 한 세트 모두. 바꾼 칸만 바뀌어요 (무게만 고치면 세트마다 다른 횟수는 그대로) */
@@ -831,21 +831,23 @@ function dropSet(id) { // 그 세트가 채운 칸까지. 재던 쉬는 시간�
    떨려서 두 번 눌린 것(같은 원판, 0.7초 안)은 한 번으로 쳐요 */
 let plateAt = { t: -1e9, k: '' };
 function tapPlate(b, e) {
-  if (e.detail && (strayed >= 10 || early)) return; const q = b.dataset, k = `${day}|${b.closest('.ex').dataset.ex}|${q.i}`; if (e.detail && plateAt.k === k && pressAt(e) - plateAt.t < 700) return; plateAt = { t: pressAt(e), k }; if (q.slot && day > today()) return askWipe(b.closest('.ex').dataset.ex, null, { k: q.key, fix: true, title: `${+q.i + 1}세트` }); /* 앞날의 것은 아직 못 해요 */ if (q.set) tapDone(b); else doSlot(...q.slot.split(',').map(Number));
+  if (e.detail && (strayed >= 10 || early)) return; const q = b.dataset, k = `${day}|${b.closest('.ex').dataset.ex}|${q.i}`; if (e.detail && plateAt.k === k && pressAt(e) - plateAt.t < 700) return; plateAt = { t: pressAt(e), k }; if (q.slot && day > today()) return askWipe(b.closest('.ex').dataset.ex, null, { k: q.key, title: `${+q.i + 1}세트째` }); /* 앞날의 것은 아직 못 해요 */ if (q.set) tapDone(b); else doSlot(...q.slot.split(',').map(Number));
 }
 function tapDone(b) {
-  rollover(); const { set: id, i } = b.dataset, s = setById(id); if (!s || s.date !== day) return; if (day !== today()) return askWipe(s.ex, id, { fix: true, title: `${+i + 1}세트` }); // 지난 날에는 예정이 없어요
+  rollover(); const { set: id, i } = b.dataset, s = setById(id); if (!s || s.date !== day) return; if (day !== today()) return askWipe(s.ex, id, { title: `${+i + 1}세트째` }); // 지난 날에는 예정이 없어요
   handSet('x'); toPlan(id); CL.at('slide', s.kg, 0, .4); buzz(8); const el = rowEl(s.ex)?.querySelector(`.st.off[data-i="${i}"]`); if (el && !calm()) { el.classList.add('undid'); setTimeout(() => el.classList.remove('undid'), 150); }
 }
 /* 원판이 빠진 봉: 뺀 무게의 몫만큼 거치대에서 튀었다 앉아요 */
 const shareOf = (ex, i) => { const a = (rows.get(ex)?.qs || []).map(q => Math.abs(q.x.kg || 0) + 5); return a.length ? a[i] / a.reduce((x, y) => x + y, 0) : 1; };
 function lighter(ex, part) { SN.hop(() => rowEl(ex)?.classList.contains('big') ? $$('.big .sts', $('#day')).pop() : null, part); }
-function askWipe(ex, id, o = {}) { // o: {k 예정한 칸, fix 숫자 고치기도, title}
+function askWipe(ex, id, o = {}) { // o: {k 예정한 칸, title}. 지우기는 언제나 맨 아래 글자로
   const d0 = day, c = countOf(d0, ex); if (!c.all && !(ex && rows.has(ex))) return;
   const one = id ? setById(id) : o.k && slotByKey(o.k);
-  const bt = (id, t, act) => `<button class="btn ${act ? 'act' : 'line'}" id="${id}">${t}</button>`;
-  const d = sheet(o.title || (ex ? exName(ex) : '지울까요?'), '', one ? bt('x-set', `이 세트 지우기 (${sayKg(D.byId(ex), one)}${esc(setText(one))})`, true) + (o.fix ? bt('x-fix', '숫자 고치기') : '') + bt('x-all', '운동 지우기') : (ex && c.m && d0 === today() ? bt('x-did', '모두 했어요') : '') + (ex && (d0 < today() ? c.n : c.m || !c.all) ? bt('x-swap', '다른 운동으로') : '') + bt('x-all', ex ? '운동 지우기' : d0 > today() && !c.n ? `이날 예정 치우기 (${c.m}세트)` : `이날 기록 지우기 (${c.text})`, true), { cls: 'ask' }), on = (q, f) => { const x = d.querySelector(q); if (x) x.onclick = () => { d.close(); f(); }; };
-  sure(d.querySelector('#x-all'), () => { d.close(); wipe(d0, ex); }); on('#x-set', () => id ? dropSet(id) : dropSlots([o.k])); on('#x-did', () => doAll(ex)); on('#x-swap', () => swapSheet(ex));
+  const bt = (id, t, c = 'btn line') => `<button class="${c}" id="${id}">${t}</button>`, swap = ex && (d0 < today() ? c.n : c.m || !c.all), did = ex && c.m && d0 === today();
+  const d = sheet(o.title || (ex ? exName(ex) : '지울까요?'), '', one ? bt('x-fix', '숫자 고치기', 'btn act') + bt('x-set', '이 세트 지우기', 'quiet')
+    : ex ? (swap ? bt('x-swap', '다른 운동으로', 'btn act') : '') + (did ? bt('x-did', '모두 했어요') : '') + bt('x-all', '운동 지우기', 'quiet')
+      : bt('x-all', d0 > today() && !c.n ? `이날 예정 치우기 (${c.m}세트)` : `이날 기록 지우기 (${c.text})`, 'btn act'), { cls: 'ask' }), on = (q, f) => { const x = d.querySelector(q); if (x) x.onclick = () => { d.close(); f(); }; };
+  const all = d.querySelector('#x-all'); if (all) sure(all, () => { d.close(); wipe(d0, ex); }); on('#x-set', () => id ? dropSet(id) : dropSlots([o.k])); on('#x-did', () => doAll(ex)); on('#x-swap', () => swapSheet(ex));
   on('#x-fix', () => { if (id) return editSet(id); const s = openSlots(planOn(d0)).find(y => y.x.k === o.k); if (s) slotSheet(s.a, s.b, d0); });
 }
 /* 꾹 누르기는 모두 여기로 와요. find(누른 곳) → {el: 눌린 티를 낼 것, run} 또는 null. 10px 넘게 움직이거나 손가락이 더 닿으면 그만둬요 */
@@ -911,11 +913,11 @@ const iron = (() => {
   };
 })();
 /* 바벨 손짓. 꾹 누르기(holdable)와 한곳에 있어요: 원판 위는 여기, 운동 이름·봉·날짜는 holdable.
-   왼쪽으로 밀기 = 한 세트 꽂기, 오른쪽 = 마지막 원판 빼기(한 것도), 원판을 꾹 누른 채 옆으로 = 그 원판의 횟수, 위아래 = 무게(한 번에 둘 다), 그대로 떼면 지우기·고치기 창.
+   왼쪽으로 밀기 = 한 세트 꽂기, 오른쪽 = 안 한 원판을 뒤에서부터 하나 빼기(끝낸 것은 절대 안 빠져요. 그것만 있으면 살짝 밀렸다 돌아와요), 원판을 꾹 누른 채 옆으로 = 그 원판의 횟수, 위아래 = 무게(한 번에 둘 다), 그대로 떼면 지우기·고치기 창.
    한 것도 예정도 같아요(한 것은 조금 더 눌러야 들려요). 들리기 전에 움직이면 화면 넘기기. 헷갈리면 언제나 화면 넘기기가 이겨요.
    운동의 차례: 한 줄이나 큰 운동의 이름 줄을 꾹 누르면 들리고, 그대로 위아래로 끌면 다른 운동이 자리를 비켜요. 움직이지 않고 떼면 꾹 누르기 창.
    손을 떼기 전에는 아무것도 저장하지 않아요. 그래서 끊기면(취소) 원래대로. 그동안 다른 그리기는 미뤄요 */
-const HAND = [['s', '왼쪽으로 밀면 세트가 하나 늘어요'], ['h', '원판을 꾹 누른 채 옆으로 끌면 횟수예요'], ['k', '꾹 누른 채 위아래로 끌면 무게도 함께 바뀌어요'], ['x', '끝낸 원판을 다시 누르면 안 한 것이 돼요']]; let handMem = '';
+const HAND = [['s', '왼쪽으로 밀면 세트가 하나 늘어요'], ['h', '원판을 꾹 누른 채 옆으로 끌면 횟수예요'], ['k', '꾹 누른 채 위아래로 끌면 무게도 함께 바뀌어요'], ['x', '끝낸 원판을 다시 누르면 안 한 것이 돼요'], ['d', '아래 막대를 위로 밀면 바로 들어요']]; let handMem = '';
 const handDid = () => { try { return localStorage.getItem('gym.hand') || handMem; } catch { return handMem; } };
 const handSet = k => { const h = handDid(); if (!h.includes(k)) { handMem = h + k; try { localStorage.setItem('gym.hand', handMem); } catch { } } };
 const handTip = () => HAND.find(([k]) => !handDid().includes(k) && (k !== 'x' || day === today() && S.sets.some(s => s.date === day)))?.[1].replace('원판', isDb(D.byId(bigOf(day))) ? '덤벨' : '원판') || (tipDone() ? '' : '이름을 누르면 쓰는 근육을 봐요');
@@ -1032,7 +1034,7 @@ const bars = (() => {
       const seat = layRow(h.r, [...h.r.qs.map(q => q.x), h.r.last]).pop().plates.pop(), W = $('#logscroll').clientWidth, el = document.createElement('div'); el.className = 'st inc off mv' + (seat.thin ? ' thin' : ''); el.innerHTML = `<span class="c${seat.rot ? ' rot' : ''}">${plateIn(seat)}</span>`; h.sx = W + 6; put(el, { x: h.sx + 'px', w: seat.w + 'px', h: seat.h + 'px', fs: seat.fs + 'px' });
       box.append(el); h.inc = el; h.seat = seat; h.W = W;
     } else {
-      h.i = Math.max(0, n - 1); h.pl = plate(h.el, h.i); h.at = parseFloat(h.pl.style.getPropertyValue('--x')); h.pl.classList.add('mv'); // 한 것도 예정도 똑같이 빠져요
+      h.i = h.r.qs.findLastIndex(q => q.o); h.all = (h.i < 0 ? h.r.qs.map((q, i) => i) : [h.i]).map(i => { const el = plate(h.el, i); el.classList.add('mv'); return [el, parseFloat(el.style.getPropertyValue('--x'))]; }); [h.pl, h.at] = h.all[0]; // 끝낸 것만 있으면(h.i < 0) 모두 함께 조금만
     }
     h.used = true;
   }
@@ -1041,9 +1043,9 @@ const bars = (() => {
     const dx = h.p.x - h.p0.x;
     if (h.m === 'add') { arm(h, h.inc, -dx >= (h.arm ? ARM - 16 : ARM)); const fx = h.p.x - h.el.getBoundingClientRect().left - h.seat.w / 2, x = Math.max(h.seat.x, h.sx + (fx - h.sx) * clamp(-dx / 56, 0, 1)), snap = !!h.arm && x - h.seat.x < 56; // 가까우면 자석처럼
       if (snap !== !!h.snap) { h.snap = snap; h.inc.classList.toggle('sat', snap); if (snap) h.fly = iron.slam(() => h.inc, x, h.r.last.kg); else { iron.off(h.fly); h.fly = null; } } put(h.inc, { x: (snap ? h.seat.x : x) + 'px' }); }
-    else { const d = Math.max(0, dx); arm(h, h.pl, d >= (h.arm ? ARM - 16 : ARM)); put(h.pl, { x: h.at + d + 'px' }); }
+    else if (h.i < 0) h.all.forEach(([el, x]) => put(el, { x: x + 20 * Math.tanh(Math.max(0, dx) / 90) + 'px' })); else { const d = Math.max(0, dx); arm(h, h.pl, d >= (h.arm ? ARM - 16 : ARM)); put(h.pl, { x: h.at + d + 'px' }); }
   }
-  const spring = h => { h.pl.classList.remove('mv', 'arm'); put(h.pl, { x: h.at + 'px' }); };
+  const spring = h => h.all.forEach(([el, x]) => { void el.offsetWidth; el.classList.remove('mv', 'arm'); put(el, { x: x + 'px' }); });
   /* 짧아도 빠르게 튕기면 한 번. 되돌아오던 손가락은 그만둔 것 */
   function enough(h) { const T = h.trail, l = T[T.length - 1], a = T.find(q => l[0] - q[0] <= 90) || l, s = h.m === 'add' ? -1 : 1, v = l[0] > a[0] ? s * (l[1] - a[1]) / (l[0] - a[0]) : 0, d = s * (h.p.x - h.p0.x); return h.arm ? v > -.5 : d >= FLICK && (v > FAST || v > -.05 && d / Math.max(1, l[0] - T[0][0]) > FAST); }
 
@@ -1054,7 +1056,7 @@ const bars = (() => {
     const at = () => { const el = rowOf(ex); return el && plate(el, n - 1); }; if (h.fly) iron.move(h.fly, at); else iron.slam(at, from, v.kg); // 손가락 밑에서 이미 날고 있었으면 그대로 이어서
   }
   function takeOne(h) {
-    const { ex, r } = h, q = r.qs[r.qs.length - 1], gone = h.pl.cloneNode(true), x = parseFloat(h.pl.style.getPropertyValue('--x')), part = shareOf(ex, r.qs.length - 1); if (q.o) dropSlots([q.o.x.k]); else dropSet(q.s.id);
+    const { ex, r } = h, q = r.qs[h.i], gone = h.pl.cloneNode(true), x = parseFloat(h.pl.style.getPropertyValue('--x')), part = shareOf(ex, h.i); dropSlots([q.o.x.k]);
     if (r.db) CL.at('slide', q.x.kg, 0, .75); else CL.slide(0, q.x.kg); lighter(ex, part); const up = r.db && r.qs.length === 1;
     const el = rowOf(ex); if (!el || calm()) return; gone.classList.add('inc', 'mv'); gone.classList.remove('arm', 'next', 'hold'); gone.removeAttribute('data-i'); gone.removeAttribute('data-key'); gone.removeAttribute('data-set'); gone.setAttribute('aria-hidden', 'true'); sts(el).append(gone); gone.animate(r.db ? [{ transform: `translate3d(${x}px,-14px,0)` }, up ? { transform: `translate3d(${x + 14}px,${-rectOf(sts(el)).y - r.bh}px,0) rotate(7deg)` } : { transform: `translate3d(${$('#logscroll').clientWidth + 10}px,-34px,0) rotate(9deg)` }] : [{ transform: `translate3d(${x}px,0,0)` }, { transform: `translate3d(${$('#logscroll').clientWidth + 10}px,0,0)` }], { duration: up ? 260 : 150, easing: 'cubic-bezier(.4,0,.9,.6)', fill: 'forwards' }).onfinish = () => gone.remove();
   }
@@ -1066,21 +1068,18 @@ const bars = (() => {
   function finish(ok, ts = performance.now()) {
     const h = g; if (!h) return; g = null; clearTimeout(h.t); quiet(h); if (h.m === 'carry') { const l = later; later = false; carryEnd(h, ok, ts); if (l) renderDay(); return; } clearTimeout(h.x?.rt); clearTimeout(h.y?.rt); ro.hidden = true; h.el.classList.remove('busy', 'cov', 'kgd'); const kind = h.m; if (ok && kind === 'lift' && h.moved) steady(h, ts);
     if (kind === 'add') { if (ok && enough(h)) addOne(h); else if (h.inc) { const el = h.inc; iron.off(h.fly); void el.offsetWidth; el.classList.remove('mv', 'arm'); put(el, { x: h.sx + 'px' }); setTimeout(() => el.remove(), 200); } }
-    else if (kind === 'del') { if (ok && enough(h)) takeOne(h); else spring(h); }
+    else if (kind === 'del') { if (ok && h.i >= 0 && enough(h)) takeOne(h); else spring(h); }
     else if (kind === 'cut') renderDay();
-    else if (kind === 'lift') { if (!ok) renderDay(); else if (h.moved) change(h); else { renderDay(); const q = h.r.qs[h.i]; if (q) askWipe(h.ex, q.s?.id, { k: q.o?.x.k, fix: true, title: `${h.i + 1}세트` }); } }
+    else if (kind === 'lift') { if (!ok) renderDay(); else if (h.moved) change(h); else { renderDay(); const q = h.r.qs[h.i]; if (q) askWipe(h.ex, q.s?.id, { k: q.o?.x.k, title: `${h.i + 1}세트째` }); } }
     if (later) { later = false; renderDay(); }
   }
-  /* 한 세트를 빼는 손짓은 처음부터 끝까지 20도 안쪽이어야 해요 (처음 6px 흔들림은 봐줘요). 휘면 제자리로 돌아가고 아무 일도 없어요 */
-  const TILT = Math.tan(Math.PI / 9), bent = (h, ax, ay) => { h.my = Math.max(h.my || 0, ay); return !!h.r.qs[h.r.qs.length - 1]?.s && h.my > Math.max(6, ax * TILT); };
   function move(p, ts) { // true면 화면이 넘어가지 않게 막아요
     const h = g; if (!h) return false; h.p = p; const dx = p.x - h.p0?.x, dy = p.y - h.p0?.y, ax = Math.abs(dx), ay = Math.abs(dy); if (h.trail) { h.trail.push([ts, p.x]); if (h.trail.length > 14) h.trail.splice(1, 1); }
     if (h.m === 'pend') {
       if (Math.hypot(dx, dy) > (h.st ? STILL : SLOP)) { clearTimeout(h.t); quiet(h); } if (ax < SLOP && ay < SLOP) return false; if (h.row) { h.m = 'dead'; return false; }
-      if (h.edge || ay > ax * .8 || dx > 0 && !h.r.qs.length || dx > 0 && bent(h, ax, ay)) { h.m = 'dead'; return false; } // 위아래는 언제나 화면 넘기기
+      if (h.edge || ay > ax * .8 || dx > 0 && !h.r.qs.length) { h.m = 'dead'; return false; } // 위아래는 언제나 화면 넘기기
       h.m = dx < 0 ? 'add' : 'del'; swipe(h);
     }
-    if (h.m === 'del' && bent(h, ax, ay)) { spring(h); letgo(h); return false; }
     if (h.m === 'add' || h.m === 'del') { swipeMove(h); return true; } if (h.m === 'lift') return liftMove(h, ts); if (h.m === 'carry') return carryMove(h, ts); return h.used && !h.free;
   }
   function down(p, t, ts) { if (early) return; const el = t.closest?.('.ex'), r = el && rows.get(el.dataset.ex); if (!r) return; const row = el.classList.contains('min'), st = t.closest('.st'), h = g = { m: 'pend', row, el, r, ex: el.dataset.ex, st, p0: p, p, trail: [[ts, p.x]], edge: p.x < EDGE || p.x > innerWidth - EDGE }; if (st) h.t = setTimeout(() => { if (g === h && h.m === 'pend') lift(h, +st.dataset.i); }, isDone(h) ? LIFTD : LIFT); else if (row || t.closest('header')) { h.tt = setTimeout(() => el.classList.add('hold'), 120); h.t = setTimeout(() => { if (g === h && h.m === 'pend') carry(h); }, HOLD); } }
@@ -1104,11 +1103,11 @@ const bars = (() => {
 })();
 /* 바벨 쓰는 법: 움직이는 작은 보기 하나. 줄을 누르면 그 손짓을 다시 보여 줘요. 움직임을 줄인 휴대폰에서는 멈춘 그림 */
 function barGuide() {
-  const L = [['왼쪽으로 밀기', '한 세트 넣기. 앞 원판과 같은 무게로'], ['한 번 누르기', '끝낸 세트로 바꾸기. 띠가 붙어요'], ['끝낸 원판 누르기', '안 한 세트로 되돌리기. 자리는 그대로'], ['꾹 누른 채 옆으로', '횟수. 오른쪽으로 많이, 왼쪽으로 적게'], ['그대로 위아래로', '무게. 위로 무겁게, 아래로 가볍게. 손을 안 떼고 둘 다 바꿔요'], ['오른쪽으로 밀기', '마지막 원판 빼기. 한 것도 바로 빠져요']], calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  const d = sheet('바벨 쓰는 법', `<div id="bg" aria-hidden="true"><div class="bbl"><div class="sts"></div></div><p id="bg-n"></p></div><div class="rows">${L.map(([a, b], i) => `<button class="go" data-g="${i}" aria-pressed="${!i}"><span>${a}<em>${b}</em></span></button>`).join('')}</div><p class="note" style="padding-top:16px;border-top:1px solid var(--line)">꾹 눌렀다 그대로 떼면 숫자를 적거나 지울 수 있어요. 운동 이름을 꾹 누른 채 위아래로 끌면 운동 순서가 바뀌고, 그대로 떼면 다른 운동으로 바꿀 수 있어요. 밀지 않고 넣으려면 운동 이름을 눌러 ‘이 운동 기록하기’. 덤벨도 똑같이 움직여요. 소리와 진동은 설정에서 꺼요.</p>`, '', { cls: 'tall' });
+  const L = [['왼쪽으로 밀기', '한 세트 넣기. 앞 원판과 같은 무게로'], ['한 번 누르기', '끝낸 세트로 바꾸기. 띠가 붙어요'], ['끝낸 원판 누르기', '안 한 세트로 되돌리기. 자리는 그대로'], ['꾹 누른 채 옆으로', '횟수. 오른쪽으로 많이, 왼쪽으로 적게'], ['그대로 위아래로', '무게. 위로 무겁게, 아래로 가볍게. 손을 안 떼고 둘 다 바꿔요'], ['오른쪽으로 밀기', '안 한 세트 하나 빼기. 끝낸 것은 안 빠져요']], calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const d = sheet('바벨 쓰는 법', `<div id="bg" aria-hidden="true"><div class="bbl"><div class="sts"></div></div><p id="bg-n"></p></div><div class="rows">${L.map(([a, b], i) => `<button class="go" data-g="${i}" aria-pressed="${!i}"><span>${a}<em>${b}</em></span></button>`).join('')}</div><p class="note" style="padding-top:16px;border-top:1px solid var(--line)">꾹 눌렀다 그대로 떼면 숫자를 적거나 지울 수 있어요. 운동 이름을 꾹 누른 채 위아래로 끌면 운동 순서가 바뀌고, 그대로 떼면 다른 운동으로 바꿀 수 있어요. 밀지 않고 넣으려면 운동 이름을 눌러 ‘이 운동 기록하기’. 덤벨도 똑같이 움직여요. 맨 아래 막대는 누르면 운동 넣기, 위로 밀면 바로 듣기예요. 소리와 진동은 설정에서 꺼요.</p>`, '', { cls: 'tall' });
   const box = d.querySelector('.sts'), say = d.querySelector('#bg-n'); let k = 0, k0 = 0, t0 = performance.now(); const KEY = [0, 1, 5, 2, 3, 4]; // 줄 → 그림
   const draw = t => { k = KEY[k0]; // t 0~1: 그 손짓의 처음부터 끝까지. 순서대로 이어지는 한 이야기예요
-    const W = box.clientWidth, e = clamp01((t - .15) / .5), z = e * e * (3 - 2 * e), drop = clamp01((t - .15) / .34) * .55 + Math.pow(clamp01((t - .49) / .05), 2) * .45, n = 3, w = k === 3 ? 60 + 2.5 * Math.round(z * 4) : 60, r = k === 2 ? 10 + Math.round(z * 3) : 10, solid = k === 4 || k === 5 && t < .45 || k === 1 && t > .45, nd = solid ? 3 : 2, sets = [10, 10, 10].map((v, i) => ({ kg: i === 2 ? w : 60, reps: i === 2 ? r : v, sec: null })), bar = B.lay(sets, { W: W + 24, ref: 60 })[0], at = bar.plates, l = at[n - 1], out = [];
+    const W = box.clientWidth, e = clamp01((t - .15) / .5), z = e * e * (3 - 2 * e), drop = clamp01((t - .15) / .34) * .55 + Math.pow(clamp01((t - .49) / .05), 2) * .45, n = 3, w = k === 3 ? 60 + 2.5 * Math.round(z * 4) : 60, r = k === 2 ? 10 + Math.round(z * 3) : 10, solid = k === 5 && t < .45 || k === 1 && t > .45, nd = solid ? 3 : 2, sets = [10, 10, 10].map((v, i) => ({ kg: i === 2 ? w : 60, reps: i === 2 ? r : v, sec: null })), bar = B.lay(sets, { W: W + 24, ref: 60 })[0], at = bar.plates, l = at[n - 1], out = [];
     const x = k === 0 ? W + 10 + (l.x - W - 10) * drop : k === 4 ? l.x + (W + 10 - l.x) * z : l.x, s = k === 2 && t > .1 && t < .85 ? 1.12 : k === 3 && t > .1 && t < .85 ? 1.08 + z * .2 : 1, bump = k === 0 && t > .54 && t < .58 ? -3 : 0;
     at.forEach((q, i) => out.push(`<div class="st mv${i < nd ? '' : ' off'}${i === 2 && s > 1 ? ' hold' : ''}" style="${plateVars({ ...q, x: (i === 2 ? x : q.x) + bump })};--s:${i === 2 ? s : 1}"><span class="c">${plateIn(q)}</span></div>`));
     const cx = x + l.w / 2, dot = (a, b, on = 1) => `<i class="dot" style="left:${a}px;top:${b}px;opacity:${on}"></i>`, on = t < .8 ? 1 : 0;
@@ -1183,7 +1182,7 @@ function loadRoutine(r, yes) {
     if (!sets.length && !last) continue; if (its[0]) { sets.push(...its[0].sets); items.splice(items.indexOf(its[0]), 1); } first.push({ ex, sets, ...(last && { last }) });
   }
   onGoing(t); setPlan({ date: t, name: rname(r) || partsOf(r.items), items: [...first, ...items.filter(i => i.sets.length)], t: Date.now() }); if (r.day === t) dropDay(t); // 시작했으면 이제 오늘 것이에요
-  $$('dialog[open]').forEach(x => x.close()); clearTimeout(hopT); folded(t) ? setBig('', t, true) : setBig(null, t); if (tab !== 'log') show('log'); go(t); iron.land(openSlots(getPlan()).map(o => o.x.k), was); if (!openSlots(getPlan()).length) toast('오늘 이미 다 한 루틴이에요');
+  $$('dialog[open]').forEach(x => x.close()); hopT = clearTimeout(hopT); folded(t) ? setBig('', t, true) : setBig(null, t); if (tab !== 'log') show('log'); go(t); iron.land(openSlots(getPlan()).map(o => o.x.k), was); if (!openSlots(getPlan()).length) toast('오늘 이미 다 한 루틴이에요');
 }
 /* 지난 날에 루틴 넣기: 예정이 없는 날이라 한 것으로 적어요. 몇 세트를 무슨 무게로 적는지 먼저 보여 주고 물어요. 그날 적은 것은 그대로 두고, 벌써 한 세트는 루틴의 세트를 하나씩 대신해서 두 번 넣어도 겹치지 않아요 */
 function didRoutine(d, r) {
@@ -1240,6 +1239,11 @@ function routines() {
     if (e.target.closest('[data-rday]')) { const r = dayR(today()); if (r) loadRoutine(r); } else if (a) { const r = f(a.dataset.rl); if (r) putRoutine(day, r); } else if (b) editRoutine(f(b.dataset.re), draw); else if (e.target.closest('#r-day')) { fromDay(day); draw(); }
     else if (e.target.closest('#r-last')) { setCfg('lastw', !cfg().lastw); e.target.closest('#r-last').setAttribute('aria-checked', cfg().lastw); }
   };
+  /* 이름을 꾹: 그 루틴으로 할 수 있는 일. 짧게 누르면 바로 불러오기 */
+  holdable(box, t => { const el = t.closest('[data-rl]'), r = el && S.routines.find(x => x.id === el.dataset.rl); return r ? { el, run() {
+    const m = sheet(r.name, '', `<button class="btn act" id="rh-go">${day < today() ? `${md(day)}에 적기` : `${day > today() ? near(day) : '오늘'} 하기`}</button><button class="btn line" id="rh-ed">고치기</button><button class="quiet" id="rh-del">루틴 지우기</button>`, { cls: 'ask' }), on = (q, f) => { m.querySelector(q).onclick = () => { m.close(); f(); }; };
+    on('#rh-go', () => putRoutine(day, r)); on('#rh-ed', () => editRoutine(r, draw)); sure(m.querySelector('#rh-del'), () => { m.close(); dropRoutine(r); draw(); });
+  } } : null; });
   d.querySelector('#r-new').onclick = () => { const d0 = day; editRoutine(null, draw, null, d0 !== today() && (r => putRoutine(d0, r))); }; // 다른 날에서 만든 루틴은 그날에도 바로
 }
 /* 세트마다 한 줄: 확인 화면과 루틴 고치기가 같이 써요. both: 시간 운동의 무게도 */
@@ -1359,9 +1363,8 @@ function readSteps(d, neg) {
 function editSet(id) {
   const s = setById(id); if (!s) return; const e = D.byId(s.ex);
   const nth = S.sets.filter(x => x.date === s.date && x.ex === s.ex).sort((x, y) => x.ts - y.ts).indexOf(s), at0 = s.date === day ? rows.get(s.ex)?.qs.findIndex(q => q.s?.id === id) ?? -1 : -1;
-  const d = sheet(`${exName(s.ex)} · ${(at0 < 0 ? nth : at0) + 1}번째 세트`, `${steps(e, s)}<div class="tri"><button id="dup">한 세트 더</button>${s.date === today() ? '<button id="un">아직 안 했어요</button>' : ''}<button id="mv">날짜 바꾸기</button></div><div id="mvb" hidden><input type="date" id="st-date" aria-label="날짜" value="${s.date}" max="${today()}" style="margin-top:8px"></div>`, `<button class="btn act grow" id="ok">고치기</button>`);
+  const d = sheet(`${(at0 < 0 ? nth : at0) + 1}세트째`, `${steps(e, s)}<div class="tri"><button id="dup">한 세트 더</button><button id="mv">날짜 바꾸기</button></div><div id="mvb" hidden><input type="date" id="st-date" aria-label="날짜" value="${s.date}" max="${today()}" style="margin-top:8px"></div>`, `<button class="btn act grow" id="ok">바꾸기</button>`);
   bindForm(d); d.querySelector('#mv').onclick = () => { const x = d.querySelector('#mvb'); x.hidden = !x.hidden; if (!x.hidden) x.scrollIntoView({ block: 'nearest' }); };
-  if (d.querySelector('#un')) d.querySelector('#un').onclick = () => { d.close(); toPlan(id); };
   d.querySelector('#dup').onclick = () => { d.close(); const n = addSets([{ ...s }], []); /* 예정한 칸을 쓰지 않고 하나 더 */ iron.land(n); };
   d.querySelector('#ok').onclick = () => {
     const v = readSteps(d, assisted(e, s.kg)), dt = d.querySelector('#st-date').value; if (!v) return;
@@ -1455,7 +1458,7 @@ function takeBody(d) { const i = d.querySelector('#ask-body'), v = i && read(i);
 const draft = $('#draft'), DRAFTAT = 'gym.draftat'; // 쓰던 글은 그날만 저절로 열리고, 이레가 지나면 치워요
 let draftMem = '', byHand = false, typed0 = ''; // byHand: 손으로 적은 글, typed0: 말하는 동안 치워 둔 그 글. 말하기가 어떻게 끝나든 '쓰던 글'로 돌아와요
 function openType(focus = true) { drawer(false); $('#write').hidden = false; $('#app').classList.add('typing'); grow(); if (focus) draft.focus(); }
-function closeType() { $('#app').classList.remove('typing'); if (!mic.on) $('#write').hidden = true; $('#b-type').textContent = draft.value.trim() ? '쓰던 글 보기' : '글로 쓰기'; if (!mic.on) $('#mic-msg').hidden = true; draft.blur(); }
+function closeType() { $('#app').classList.remove('typing'); if (!mic.on) $('#write').hidden = true; $('#b-type').textContent = draft.value.trim() ? '쓰던 글 보기' : '글로 적기'; if (!mic.on) $('#mic-msg').hidden = true; draft.blur(); }
 $('#b-type').onclick = () => openType(); $('#b-close').onclick = () => closeType();
 function setDraft(t) { const k = !t && typed0; if (k) t = k; typed0 = ''; byHand = !!t; draft.value = t; saveDraft(); grow(); if (k || !t.trim()) closeType(); }
 function saveDraft() { if (demo) return; const v = draftMem = [typed0, draft.value].filter(Boolean).join('\n'); try { v ? localStorage.setItem(DRAFT, v) : localStorage.removeItem(DRAFT); v ? localStorage.setItem(DRAFTAT, today()) : localStorage.removeItem(DRAFTAT); } catch { } }
@@ -1495,9 +1498,8 @@ const micB = $('#b-mic');
 let pv = null; // 말하기 창. 듣는 동안, 확인, 고치기가 모두 한 화면이고 저장 단추와 마이크는 늘 같은 자리예요
 function sayBox(spoken) {
   if (pv?.open) return pv; drawer(false);
-  const d = pv = sheet('듣고 있어요', `<div id="pv"></div>`, `<div class="dk"><div class="two"><button class="btn act" id="plan" disabled>넣기</button><button class="btn" id="ok" disabled>이미 했어요</button></div><div id="mic-in"></div></div><div class="ft"><button id="fix">글로 고치기</button><button id="man">운동 고르기</button></div>`, { keep: true, cls: 'say', onclose: () => { clearTimeout(d.wait); $('#dock').prepend(micB); if (pv === d) pv = null; const on = mic.on; mic.drop(); if (d.done) return; if (d.spoken || on) setDraft(''); else if (draft.value.trim() && tab === 'log') openType(false); } });
-  const m0 = micB.getBoundingClientRect(); d.spoken = spoken; d.querySelector('#mic-in').append(micB);
-  if (spoken && !calm()) { const m = micB.getBoundingClientRect(); if (m0.width && m.width) micB.animate([{ transform: `translate(${m0.x - m.x}px,${m0.y - m.y}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.3,1)' }); } // 서랍 가운데에서 이 창의 자리로
+  const d = pv = sheet('듣고 있어요', `<div id="pv"></div>`, `<div class="dk"><div class="two"><button class="btn act" id="plan" disabled>넣기</button><button class="btn" id="ok" disabled>이미 했어요</button></div><div id="mic-in"></div></div><div class="ft"><button id="fix">글로 고치기</button><button id="man">운동 고르기</button></div>`, { keep: true, cls: 'say', onclose: () => { clearTimeout(d.wait); $('#dock').append(micB); if (pv === d) pv = null; const on = mic.on; mic.drop(); if (d.done) return; if (d.spoken || on) setDraft(''); else if (draft.value.trim() && tab === 'log') openType(false); } });
+  d.spoken = spoken; d.querySelector('#mic-in').append(micB);
   const box = d.querySelector('#pv'), head = d.querySelector('h2'), ok = d.querySelector('#ok'), pl = d.querySelector('#plan'); let items = [], old = [], res = null, text = '', hearing = false, each = new Set(), rows = new Set(); // each: 세트마다 다른 것, rows: 그중 칸을 펼친 것
   const title = t => { if (head.textContent !== t) head.textContent = t; };
   const foot = () => {
@@ -1659,12 +1661,12 @@ const mic = (() => {
   }
   function drop() { if (rec) { const r = rec; rec = null; try { r.abort(); } catch { } } else if (dict && mode) dict.stop().catch(() => { }); if (mode && gap) endGap(' '); else if (mode) { paint(''); say(''); if (pv?.open && !pv.done) heard ? pv.show(sess.end(), sess.heard, []) : shut(); } } // 화면이 꺼지거나 하면 들은 데까지 보여 줘요
   function stop() { ending = Date.now(); if (rec && mode === 'on') try { rec.stop(); } catch { drop(); } else if (rec) drop(); else if (dict && mode) dict.stop().catch(() => { }); }
-  btn.onclick = () => { if (mode && ending && Date.now() - ending > 1500) drop(); if (mode) return stop(); if (!speechOff) return startSR(); if (dict && !dictOff) return startDict(); fallback(); };
+  let onAt = -1e9; btn.onclick = () => { if (mode && performance.now() - onAt < 600) return; if (!mode) onAt = performance.now(); if (mode && ending && Date.now() - ending > 1500) drop(); if (mode) return stop(); if (!speechOff) return startSR(); if (dict && !dictOff) return startDict(); fallback(); };
   draft.addEventListener('input', () => { if (mode) drop(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && mode) drop(); });
   // 빈칸 하나만 듣기. 들을 수 없으면 false → 숫자 자판
   const slot = g => { if (mode || broken) return false; if (!speechOff) startSR(g); else if (dict && !dictOff) startDict(g); else return false; return true; };
-  return { join, drop, slot, get on() { return !!mode; } };
+  return { join, drop, slot, start: () => { if (!mode) btn.onclick(); }, get on() { return !!mode; } };
 })();
 
 // ── 기간: 단추 하나, 누르면 고르는 창
@@ -2041,31 +2043,35 @@ function show(t) {
   if (t === 'body') bootGrown(); else { dropGrown(); sel = gAt = gPart = null; if (gAll) details(false); if (t === 'log' && !exOpen) b3?.pause(); }
 }
 
-// ── 운동 한 바퀴: 세트 끝 → 쉬기 → 운동 시작 → 세트 끝. 늘 같은 자리의 한 줄, 큰 단추는 언제나 하나
-$('#rest').innerHTML = `<button id="rest-t"><b></b><span></span></button><button data-r="-30" aria-label="30초 줄이기">−30</button><button data-r="30" aria-label="30초 늘리기">+30</button><button id="c-sm"></button><button id="c-go"></button>`;
+// ── 아래 막대. 한 바퀴는 세트 끝 → 쉬기 → 세트 끝: 세트가 남아 있으면 큰 단추는 쉬는 중에도 늘 '세트 끝'이에요.
+//    막대의 빈 곳(#grip)을 누르면 운동 넣기, 위로 밀면 바로 듣기
+$('#rest').innerHTML = `<button id="grip" aria-expanded="false" aria-controls="dock"></button><button id="rest-t"><b></b><span></span></button><button data-r="-30" aria-label="30초 줄이기">−30</button><button data-r="30" aria-label="30초 늘리기">+30</button><button id="c-sm"></button><button id="c-go"></button>`;
 const mmss = v => `${Math.floor(v / 60)}:${pad(v % 60)}`;
 /* 마지막 세트를 예정 없이 바로 적었나 */
 const direct = n => { const l = n.reduce((a, s) => s.ts >= a.ts ? s : a); return !getPlan()?.items.some(i => i.sets.some(x => x.id === l.id && !isMirror(x))); };
-let goAt = -1e9; /* 큰 단추가 막 '세트 끝'이 된 때. 1.2초 동안은 바뀌기 전 것을 누르려던 손가락으로 봐요 */ const GUARD = 1200;
+const TWICE = 700; /* 같은 단추를 이 안에 또 누른 것은 떨린 손가락이에요. 세트 끝 두 번에 두 세트가 적히지 않게 */ let goP = -1e9, smP = -1e9, ltP = -1e9; // 큰 단추를 누른 때, 작은 단추를 누르거나 그 글자가 저절로 바뀐 때, 시간을 누른 때
+let adj = 0; /* 시간을 누르면 나오는 ±30초. 4초 지나거나 다른 곳을 누르면 들어가요 */ const adjust = on => { clearTimeout(adj); adj = on ? setTimeout(() => adjust(false), 4000) : 0; if (!on) { smP = performance.now(); ltP = -1e9; } cycle(); };
+addEventListener('pointerdown', e => { if (adj && !e.target.closest?.('#rest-t,#rest [data-r]')) { adjOff = performance.now(); adjust(false); } }, true); let adjOff = -1e9;
 let cyc = {}; // 지금 큰 단추, 작은 단추, 왼쪽을 누르면 할 일
 function cycle() {
   { const q = RT.view(); if (q && !document.hidden && !['run', 'hold'].includes(q.phase) && (q.phase !== 'over' && !hasToday() || !openSlots(getPlan()).length && (q.phase === 'ended' || (q.phase === 'over' ? hasToday() || q.since > 60 : q.since > 300)))) return RT.stop(); } // 할 세트가 없으면: 이어서 쉬기와 다 쉬었어요는 바로(한 번 울리고 하루의 줄로), 쉬기 권하기는 5분 뒤에 사라져요 (stop이 다시 그려요)
-  gripTip(); const el = $('#rest'), v = RT.view(), on = cfg().rest.on, ph = v?.phase || 'none', live = ['run', 'hold', 'over'].includes(ph), o = nextSlot(), mine = tab === 'log' && day === today(), blankDay = !live && tab === 'log' && !mine; // 다른 날: 운동 넣기 하나
-  el.hidden = !(live || mine || blankDay); $('#app').classList.toggle('over', ph === 'over'); if (el.hidden) { el.dataset.at = ''; return; }
+  gripTip(); const el = $('#rest'), v = RT.view(), on = cfg().rest.on, ph = v?.phase || 'none', live = ['run', 'hold', 'over'].includes(ph), o = nextSlot(), mine = tab === 'log' && day === today(), other = !live && tab === 'log' && !mine; // 다른 날: 운동 넣기 하나
+  el.hidden = !(live || tab === 'log'); $('#app').classList.toggle('over', ph === 'over'); if (el.hidden) { el.dataset.at = ''; return; }
   const n = S.sets.filter(s => s.date === today()), nth = o ? n.filter(s => s.ex === o.ex).length + 1 : 0, len = o || n.length ? (cfg().rest.ex[(o && n[n.length - 1]?.ex) || o?.ex || n[n.length - 1]?.ex] || cfg().rest.sec) : cfg().rest.sec;
-  const at0 = today(), lay = mine && !o && laid(), fin = !live && !o && n.length > 0 && lately(), one = fin && on && lately(5) && direct(n), DO = ['세트 끝', () => { doSlot(o.a, o.b); if (mine) seeBig(true, o.ex); }, 'do'], NEXT = ['다음 운동', () => { if (tab !== 'log') show('log'); if (day !== today()) go(today()); openBig(o.ex, false, false, false, true); }, 'next'], PUT = ['운동 넣기', () => { if (tab !== 'log') { show('log'); go(today()); } drawer(true); }, 'put'], own = o && (folded(today()) || o.ex === bigOf()), main = own ? DO : o ? NEXT : lay ? ['시작', () => { rollover(); const r = laid(); if (at0 === today() && r?.id === lay.id) loadRoutine(r); }, 'begin'] : PUT;
-  let t = o ? `${exName(o.ex)} ${nth}세트째` : ph === 'over' ? '다 쉬었어요' : fin ? dayLine(n) : '', p = o ? setText({ ...o.x, ex: o.ex }).replace(' × ', ' ') + (o.x.sec == null && o.x.kg ? '회' : '') : ph === 'over' ? `${secf(v.rested)} 쉬었어요` : '', big = main, sm = null, left = own ? () => slotSheet(o.a, o.b, today()) : main[1];
-  if (ph === 'run' || ph === 'hold') { t = mmss(v.left); p = ph === 'hold' ? '멈췄어요' : ''; big = ['운동 시작', () => { RT.end(); const q = nextSlot(), d = today(); if (!q) return; if (folded(d)) mine ? openBig(q.ex) : setBig(q.ex, d); else if (mine && q.ex !== bigOf(d)) openBig(q.ex, false, false, false, true); }, 'start']; left = RT.toggle; if (!o) sm = ['넣기', PUT[1], 'put']; }
-  else if (blankDay) { t = p = ''; big = PUT; left = PUT[1]; }
+  const at0 = today(), lay = mine && !o && laid(), fin = !live && !o && n.length > 0 && lately(), one = fin && on && lately(5) && direct(n), DO = ['세트 끝', () => { doSlot(o.a, o.b); if (mine) seeBig(true, o.ex); }, 'do'], NEXT = ['다음 운동', () => { if (tab !== 'log') show('log'); if (day !== today()) go(today()); openBig(o.ex, false, false, false, true); }, 'next'], PUT = ['운동 넣기', () => { if (tab !== 'log') { show('log'); go(today()); } drawer(true); }, 'put'], own = o && (folded(today()) || o.ex === bigOf()), SOON = ['세트 끝', shiver, 'do'], main = own ? DO : o ? hopT && mine ? SOON : NEXT : lay ? ['시작', () => { rollover(); const r = laid(); if (at0 === today() && r?.id === lay.id) loadRoutine(r); }, 'begin'] : PUT;
+  let t = o ? `${exName(o.ex)} ${nth}세트째` : ph === 'over' ? '다 쉬었어요' : fin ? dayLine(n) : '', p = o ? setText({ ...o.x, ex: o.ex }).replace(' × ', ' ') + (o.x.sec == null && o.x.kg ? '회' : '') : ph === 'over' ? `${secf(v.rested)} 쉬었어요` : '', big = main, sm = null, left = null;
+  if (ph !== 'run' && adj) { clearTimeout(adj); adj = 0; }
+  if (ph === 'run' || ph === 'hold') { t = mmss(v.left); p = ph === 'hold' ? '멈췄어요' : ''; if (!o) big = PUT; sm = adj ? null : ['그만 쉬기', RT.end, 'stop']; left = ph === 'hold' || adj ? RT.toggle : () => adjust(true); } // 시간을 한 번 누르면 ±30초, 그대로 한 번 더 누르면 멈춤, 멈춘 것을 누르면 이어 가요
+  else if (other) { t = p = ''; big = PUT; }
   else if (fin) { sm = ['넣기', PUT[1], 'put']; big = one ? ['쉬기', () => RT.start(len, []), 'rest'] : null; } // 다 했어요. 예정 없이 세트마다 적는 사람에게만 작은 쉬기
   else if (ph === 'ready' && o) sm = ['쉬기', RT.begin, 'rest']; // 세트가 남아 있으면 큰 자리는 늘 세트 끝
   else if (ph === 'ended') sm = ['이어서 쉬기', RT.resume, 'resume'];
   else if (ph === 'over') sm = ['더 쉬기', () => RT.add(30), 'more'];
   else if (on && o && lately()) sm = ['쉬기', () => RT.start(len, []), 'rest'];
   const set = (b, x) => { b.hidden = !x; if (!x) return; if (b.textContent !== x[0]) b.textContent = x[0]; b.dataset.do = x[2]; }, L1 = $('#rest-t');
-  if (big?.[2] === 'do' && ($('#c-go').dataset.do || 'do') !== 'do') goAt = performance.now(); cyc = { big, sm, left }; set($('#c-go'), big); el.classList.toggle('more', ph === 'run' && !!sm); $('#c-go').classList.toggle('sm', !!one); el.classList.toggle('fin', fin); set($('#c-sm'), sm); $$('#rest [data-r]').forEach(b => { b.hidden = ph !== 'run'; });
-  if (L1.children[0].textContent !== t) L1.children[0].textContent = t; if (L1.children[1].textContent !== p) L1.children[1].textContent = p; L1.children[1].hidden = !p; L1.hidden = !t;
-  L1.setAttribute('aria-label', ph === 'run' || ph === 'hold' ? `남은 시간 ${secf(v.left)}, 누르면 ${ph === 'hold' ? '이어 가요' : '멈춰요'}` : o ? `운동할 차례. ${t} ${p}, 누르면 바꿔요` : `${t}. ${p}`);
+  if (sm && !$('#c-sm').hidden && $('#c-sm').dataset.do !== sm[2]) smP = performance.now(); cyc = { big, sm, left }; set($('#c-go'), big); set($('#c-sm'), sm); $('#c-go').classList.toggle('sm', !!one && !other); el.classList.toggle('fin', fin && !other); $$('#rest [data-r]').forEach(b => { b.hidden = !adj; });
+  if (L1.children[0].textContent !== t) L1.children[0].innerHTML = o && t.endsWith(`${nth}세트째`) ? `<i${nth > 9 ? ' class=w' : ''}>${esc(exName(o.ex))}</i> ${nth}세트째` : esc(t); /* 긴 이름은 이름만 줄어요 */ if (L1.children[1].textContent !== p) L1.children[1].textContent = p; L1.children[1].hidden = !p; L1.hidden = !t;
+  L1.setAttribute('aria-label', ph === 'run' || ph === 'hold' ? `남은 시간 ${secf(v.left)}, 누르면 ${ph === 'hold' ? '이어 가요' : adj ? '멈춰요' : '30초씩 바꿔요'}` : o ? `운동할 차례. ${t} ${p}` : `${t}. ${p}`); L1.tabIndex = left ? 0 : -1; L1.setAttribute('aria-disabled', !left);
   el.dataset.ph = ph; if (el.dataset.at !== `${tab}${ph}`) { el.dataset.at = `${tab}${ph}`; placeToast(); } el.style.setProperty('--f', live && ph !== 'over' ? v.frac : 1);
 }
 const paintRest = cycle;
@@ -2075,49 +2081,61 @@ const askNote = async () => { let p = Notification.permission; if (p === 'defaul
 /* 대답 없이 사흘 보였으면 그만 물어요. 설정에서 언제든 켤 수 있어요 */
 const askDays = () => { const t = today(); let n = 0, d = ''; try { [n, d] = (localStorage.getItem('gym.noteask') || '0|').split('|'); if (d === t) return true; if (+n >= 3) return false; localStorage.setItem('gym.noteask', `${+n + 1}|${t}`); } catch { } return true; };
 const NOTEOFF = 'gym.noteoff', noteAsk = () => { let no = true; try { no = !!localStorage.getItem(NOTEOFF); } catch { } return !no && RT.able && Notification.permission === 'default' && cfg().rest.on && cfg().rest.note && real.sets.length > 0; };
-$('#rest').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.r) return RT.add(+b.dataset.r); if (e.detail && early && (b.dataset.do === 'do' || b.id === 'rest-t' && RT.view()?.phase !== 'run')) return;
-  if (b.dataset.do === 'do' && pressAt(e) - goAt < GUARD) { if (!calm()) b.animate?.([0, -4, 4, -2, 0].map(x => ({ transform: `translateX(${x}px)` })), 220); return; } // 안 적힌 것을 알게 살짝 흔들려요
-  (b.id === 'c-go' ? cyc.big[1] : b.id === 'c-sm' ? cyc.sm[1] : cyc.left)(); };
+const shiver = () => { if (!calm()) $('#c-go').animate?.([0, -4, 4, -2, 0].map(x => ({ transform: `translateX(${x}px)` })), 220); }; // 방금 끝낸 운동에서 다음 운동으로 넘어가는 1초: 안 적힌 것을 알게 살짝 흔들려요
+$('#rest').onclick = e => {
+  const b = e.target.closest('button'), t = pressAt(e); if (!b) return; if (b.dataset.r) { RT.add(+b.dataset.r); return adjust(true); }
+  if (b.id === 'grip') { if (t - adjOff > 50) tapBar(); return; } if (b.id === 'rest-t') { const again = t - ltP < TWICE; ltP = t; if (!again) cyc.left?.(); return; } // ±30초를 닫으려고 누른 것은 거기까지
+  if (b.id === 'c-go') { const again = t - goP < TWICE; goP = t; if (again || e.detail && early && b.dataset.do === 'do') return; return cyc.big[1](); }
+  const again = t - smP < TWICE; smP = t; if (!again) cyc.sm?.[1]();
+};
 
-/* 줄의 단추는 손가락이 미끄러져도 눌려요: 단추 둘레 16px 안에서 떼면 누른 것, 한 번이라도 벗어나면 그만. 브라우저의 누름은 막고 여기서 한 번만 보내요(자판, 화면 읽기, 마우스는 그대로) */
+let pulled = false, gone = false; // 이번 손가락이 막대를 민 것인가, 누르던 단추를 벗어났나
+/* 줄의 단추는 손가락이 미끄러져도 눌려요: 단추 둘레 16px(큰 단추의 위쪽은 40px) 안에서 떼면 누른 것, 한 번이라도 벗어나면 그만. 브라우저의 누름은 막고 여기서 한 번만 보내요(자판, 화면 읽기, 마우스는 그대로) */
 {
-  let p = null, sent = false; const el = $('#rest'), mine = e => p && [...e.changedTouches].find(t => t.identifier === p.id), near = t => { const r = p.b.getBoundingClientRect(); return r.width && t.clientX >= r.left - 16 && t.clientX <= r.right + 16 && t.clientY >= r.top - 16 && t.clientY <= r.bottom + 16; };
-  el.addEventListener('touchstart', e => { sent = false; const t = e.changedTouches[0], b = t.target.closest?.('button'); p = b && e.touches.length === 1 ? { id: t.identifier, b, on: true } : null; }, { passive: true });
-  el.addEventListener('touchmove', e => { const t = mine(e); if (!t) return; if (e.cancelable) e.preventDefault(); if (!near(t)) p.on = false; }, { passive: false });
-  el.addEventListener('touchcancel', () => { p = null; });
+  let p = null, sent = false; const el = $('#rest'), mine = e => p && [...e.changedTouches].find(t => t.identifier === p.id), near = t => { if (p.b.id === 'grip') return Math.hypot(t.clientX - p.x, t.clientY - p.y) < PULL; /* 막대는 어디든 눌러도 되니 움직인 거리로 */ const r = p.b.getBoundingClientRect(); return r.width && t.clientX >= r.left - 16 && t.clientX <= r.right + 16 && t.clientY >= r.top - (p.b.id === 'c-go' ? 40 : 16) && t.clientY <= r.bottom + 16; };
+  el.addEventListener('touchstart', e => { sent = gone = false; const t = e.changedTouches[0], b = t.target.closest?.('button'); p = b && e.touches.length === 1 ? { id: t.identifier, b, on: true, x: t.clientX, y: t.clientY } : null; }, { passive: true });
+  el.addEventListener('touchmove', e => { const t = mine(e); if (!t) return; if (e.cancelable) e.preventDefault(); if (!near(t)) { p.on = false; gone = true; } }, { passive: false });
+  el.addEventListener('touchcancel', () => { p = null; gone = false; });
   el.addEventListener('touchend', e => {
-    const t = mine(e); if (!t) return; const { b, on } = p, hit = on && near(t); p = null; if (e.cancelable) e.preventDefault(); sent = true; if (!hit) return;
+    const t = mine(e); if (!t) return; const { b, on } = p, hit = on && !pulled && near(t); p = null; gone = false; if (e.cancelable) e.preventDefault(); sent = true; if (!hit) return;
     if (document.activeElement?.matches('input,textarea')) document.activeElement.blur(); b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX: t.clientX, clientY: t.clientY }));
   }, { passive: false });
   el.addEventListener('click', e => { if (sent && e.isTrusted && e.pointerType === 'touch') { sent = false; e.stopPropagation(); } }, true); // 그래도 브라우저가 보낸 것은 두 번째예요
 }
 
-// ── 아래 서랍: 손잡이를 위로 밀면 말로 적기 원판이 손가락을 따라 올라와요. 마이크는 원판을 눌러야만 켜져요
-let dwatch = null, dg = null; const DOCK = () => $('#dock').offsetHeight || 276, PULL = () => 60 / DOCK(); // css의 --dock. 60px쯤 밀면 돼요
-function gripTip() { const e = $('#grip').lastElementChild, up = $('#app').classList.contains('up'), v = up && RT.view(), t = v && ['run', 'hold'].includes(v.phase) ? mmss(v.left) : up || handDid().includes('d') || used() ? '' : '위로 밀어 말하기'; if (e.textContent !== t) e.textContent = t; }
+// ── 아래 서랍. 막대를 누르면 열리고, 막대를 위로 밀면 따라 올라왔다가 손을 떼는 순간 바로 들어요.
+//    단추(세트 끝, 그만 쉬기…)에서 시작한 손가락은 단추를 벗어나 길게 밀어야만 미는 것이에요
+let dwatch = null, dg = null; const PULL = 40, LONG = 110, TALL = () => $('#pull').offsetHeight || 200;
+function gripTip() { const e = $('#shut').lastElementChild, v = RT.view(), t = v && ['run', 'hold'].includes(v.phase) ? mmss(v.left) : ''; if (e.textContent !== t) e.textContent = t; } // 서랍이 막대를 덮는 동안에도 남은 시간은 손잡이에
+const tapBar = () => { const c = $('#app').classList; if (tab === 'log' && !c.contains('typing')) drawer(!c.contains('up')); };
 function drawer(on) {
   const app = $('#app'), was = app.classList.contains('up'); app.classList.remove('drag'); app.style.removeProperty('--dy'); app.classList.toggle('up', on); $('#dock').inert = !on;
-  const g = $('#grip'); g.setAttribute('aria-expanded', on); gripTip(); g.setAttribute('aria-label', on ? '닫기' : '위로 밀어 말하기'); if (!on) $('#mic-msg').hidden = true;
+  const g = $('#grip'); g.setAttribute('aria-expanded', on); g.setAttribute('aria-label', on ? '닫기' : '운동 넣기. 위로 밀면 말로 적기'); if (!on) $('#mic-msg').hidden = true;
   if (on === was) return; if (on) hideToast();
   if (on && window.CloseWatcher) try { const w = dwatch = new CloseWatcher(); w.onclose = () => { if (dwatch === w) { dwatch = null; drawer(false); } }; } catch { } // 휴대폰의 뒤로 가기
   if (!on && dwatch) { const w = dwatch; dwatch = null; w.destroy(); }
 }
 $('#dock').inert = true; drawer(false);
-$('#grip').onclick = () => { handSet('d'); drawer(!$('#app').classList.contains('up')); };
+$('#shut').onclick = () => drawer(false);
 $('#scrim').onclick = () => drawer(false);
 addEventListener('keydown', e => { if (e.key === 'Escape' && !window.CloseWatcher) drawer(false); });
 ['#b-type', '#b-add', '#b-rt'].forEach(q => $(q).addEventListener('click', () => drawer(false)));
-['#pull', '#tabs'].forEach(q => $(q).addEventListener('pointerdown', e => { const bar = q === '#tabs'; if (bar && (tab !== 'log' || e.clientY > innerHeight - 12 - parseFloat(getComputedStyle($('#tabs')).paddingBottom))) return; /* 맨 끝 12px은 휴대폰의 홈 동작 자리 */ if (e.button || e.target.closest('#write') || $('#app').classList.contains('typing')) return; dg = { id: e.pointerId, bar, x: e.clientX, y: e.clientY, from: $('#app').classList.contains('up') ? 0 : 1, on: false, log: [[e.timeStamp, e.clientY]] }; }));
+['#rest', '#pull', '#tabs'].forEach(q => $(q).addEventListener('pointerdown', e => {
+  pulled = false; const bar = q === '#tabs'; if (tab !== 'log' || bar && e.clientY > innerHeight - 12 - parseFloat(getComputedStyle($('#tabs')).paddingBottom)) return; /* 맨 끝 12px은 휴대폰의 홈 동작 자리 */ if (e.button || !e.isPrimary || e.target.closest('#write') || $('#app').classList.contains('typing')) return;
+  const b = q === '#rest' && e.target.closest('button'); dg = { id: e.pointerId, bar, hard: !!b && !/^(grip|rest-t)$/.test(b.id) && b.dataset.do !== 'put', x: e.clientX, y: e.clientY, y0: e.clientY, from: $('#app').classList.contains('up') ? 0 : 1, on: false, log: [[e.timeStamp, e.clientY]] };
+}));
 addEventListener('pointermove', e => {
   if (!dg || e.pointerId !== dg.id) return; const d = e.clientY - dg.y, app = $('#app');
-  if (!dg.on) { if (Math.abs(d) < 8 || (dg.bar && (Math.abs(e.clientX - dg.x) > Math.abs(d) || (dg.from && d > 0)))) return; dg.on = true; app.classList.add('drag'); try { $('#pull').setPointerCapture(dg.id); } catch { } }
-  dg.log.push([e.timeStamp, e.clientY]); if (dg.log.length > 6) dg.log.shift(); app.style.setProperty('--dy', Math.max(0, Math.min(1, dg.from + d / DOCK())));
+  if (!dg.on) { if (dg.hard && !(gone || e.pointerType === 'mouse' && Math.abs(d) > 72) || Math.abs(d) < 8 || Math.abs(e.clientX - dg.x) > Math.abs(d) || dg.from && d > 0) return; dg.on = true; if (dg.hard) dg.y = e.clientY; /* 튀지 않게 여기서부터 따라가요 */ app.classList.add('drag'); try { $('#rest').setPointerCapture(dg.id); } catch { } }
+  dg.log.push([e.timeStamp, e.clientY]); if (dg.log.length > 6) dg.log.shift(); app.style.setProperty('--dy', Math.max(0, Math.min(1, dg.from + (e.clientY - dg.y) / TALL())));
 });
 const letGo = e => {
   if (!dg || e.pointerId !== dg.id) return; const g = dg; dg = null; if (!g.on) return;
-  const [t0, y0] = g.log[0], [t1, y1] = g.log[g.log.length - 1], v = (y1 - y0) / Math.max(1, Math.max(t1, e.timeStamp) - t0), dy = Math.max(0, Math.min(1, g.from + (y1 - g.y) / DOCK())); // 빠르게 튕기면 그쪽으로, 아니면 반을 넘은 쪽으로
-  if (e.type === 'pointerup') { handSet('d'); eatUp = true; setTimeout(() => { eatUp = false; }, 400); }
-  drawer(e.type === 'pointercancel' ? !g.from : Math.abs(v) > .2 ? v < 0 : g.from ? dy < 1 - PULL() : dy < PULL());
+  const [t0, y0] = g.log[0], [t1, y1] = g.log[g.log.length - 1], v = (y1 - y0) / Math.max(1, Math.max(t1, e.timeStamp) - t0), d = e.clientY - g.y0, real = e.type === 'pointerup' && Math.abs(d) >= (g.hard ? LONG : PULL); // 그보다 짧은 것은 미끄러진 누름이에요
+  if (real || g.hard) { pulled = true; eatUp = true; setTimeout(() => { eatUp = false; }, 400); }
+  if (!real || !g.from) return drawer(real ? !(d > 0 && v > -.2) : !g.from);
+  if (d > 0 || v > .2) return drawer(false); // 밀다가 도로 내린 것
+  handSet('d'); mic.start(); if (!mic.on) drawer(true);
 };
 addEventListener('pointerup', letGo); addEventListener('pointercancel', letGo);
 
@@ -2129,8 +2147,8 @@ function shareFile() {
   return null;
 }
 /* 백업 파일 내려받기: 설정의 줄과 첫 화면의 '백업'이 같이 써요 */
-function saveFile(d = document.body) {
-  const u = URL.createObjectURL(new Blob([backupJson()], { type: 'application/json' })), a = document.createElement('a'); a.href = u; a.download = `운동기록-${today()}.json`; d.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 6e4);
+function saveFile() {
+  const u = URL.createObjectURL(new Blob([backupJson()], { type: 'application/json' })), a = document.createElement('a'); a.href = u; a.download = `운동기록-${today()}.json`; ($$('dialog[open]').pop() || document.body).append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 6e4);
   setCfg('backup', Date.now()); notice();
 }
 function settings() {
@@ -2293,7 +2311,7 @@ function setDemo(on) {
   ghosts.clear();
   rollover(); if (on === demo) return; mic.drop(); hideToast();
   if (on) { saveDraft(); typed0 = ''; demo = true; S = sample(); planDemo = null; draft.value = ''; } else { demo = false; S = real; draft.value = draftMem; byHand = true; }
-  clearTimeout(hopT); focusDemo = {}; useCustom(S.custom); RT.stop(); stack.length = 0; ym = today().slice(0, 7); sel = null; gAt = null; day = today(); dayFresh = true; closeType(); grow(); paintBanner(); render(); $$('.scroller').forEach(e => { e.scrollTop = 0; }); if (!on) cloud.wake(); watch();
+  hopT = clearTimeout(hopT); focusDemo = {}; useCustom(S.custom); RT.stop(); stack.length = 0; ym = today().slice(0, 7); sel = null; gAt = null; day = today(); dayFresh = true; closeType(); grow(); paintBanner(); render(); $$('.scroller').forEach(e => { e.scrollTop = 0; }); if (!on) cloud.wake(); watch();
 }
 
 // ── 혼자 쓰는 웹사이트(SOLO)일 때: 설치, 오프라인, 백업 알림
@@ -2330,16 +2348,17 @@ const solo = (() => {
       if (going) return { t: '새 버전으로 바꾸고 있어요.' };
       if (wait && canWrite && storeBad !== FULL) return { t: '새 버전이 나왔어요.', b: '바꾸기', go: swap };
       if (noteAsk() && day === today() && openSlots(getPlan()).length && askDays()) return { t: '다른 앱을 볼 때도 쉬기가 끝나면 알릴까요?', b: '켜기', go: askNote, x() { try { localStorage.setItem(NOTEOFF, '1'); } catch { } notice(); } };
-      if (day !== today() || openSlots(getPlan()).length || ['run', 'hold', 'over'].includes(RT.view()?.phase)) return null; // 백업 말은 운동하는 중에는 안 해요
+      if (day !== today() || openSlots(getPlan()).length || ['run', 'hold', 'over'].includes(RT.view()?.phase)) return null; if (lateSeen === today() || jot(LATEDAY) === today()) return null; // 백업 말은 운동하는 중에도, 어제 남은 것을 물은 날에도 안 해요
       const base = Math.max(cfg().backup || 0, cfg().nag || 0), fresh = real.sets.filter(s => s.u > base); if (!fresh.length) return null;
       const from = base || Math.min(...fresh.map(s => s.u)); if (fresh.length < 30 && Date.now() - from < 14 * DAY) return null;
-      return { t: '기록을 파일로 백업해 두세요.', b: '백업', go: () => saveFile(), x() { setCfg('nag', Date.now()); notice(); } };
+      return { t: '기록 백업하기', line: () => pair('기록 백업하기', '휴대폰을 잃어버려도 기록이 남게 파일로 저장해요.', '파일로 저장', '나중에', saveFile, () => { setCfg('nag', Date.now()); notice(); }) };
     }
   };
 })();
 let noticeAt = -1e9;
 function notice() {
-  const n = demo ? null : solo.notice(), p = $('#notice'); if (n && (p.hidden || p.firstChild?.textContent !== n.t)) noticeAt = performance.now(); p.hidden = !n; if (!n) { p.innerHTML = ''; return; }
+  const n = demo || !$('#late').hidden ? null : solo.notice(), p = $('#notice'); /* 줄은 언제나 하나만 */ if (n && (p.hidden || p.firstChild?.textContent !== n.t)) noticeAt = performance.now(); p.hidden = !n; if (!n) { p.innerHTML = ''; return; }
+  if (n.line) { p.innerHTML = oneLine(n.t); p.firstChild.onclick = n.line; return; }
   p.innerHTML = `<span>${esc(n.t)}</span>${n.b ? `<button class="link"${n.go === askNote ? ' data-ask' : ''}>${esc(n.b)}</button>` : ''}${n.x ? `<button class="ic" aria-label="알림 닫기">${I.x}</button>` : ''}`;
   if (n.b) p.children[1].onclick = n.go; if (n.x) p.children[2].onclick = n.x;
 }
@@ -2387,9 +2406,10 @@ holdable($('.top.log h1'), () => countOf(day).all ? { el: $('.top.log h1'), run:
 $('#d-now').onclick = () => go(today());
 $('#d-pick').onclick = () => {
   const k = K(), t = today(); let m = day.slice(0, 7);
-  const d = sheet('어느 날을 볼까요?', '<div id="dp"></div>', day === t ? '<button class="btn line grow" id="dp-n">내일로 가기</button>' : '<button class="btn line grow" id="dp-t">오늘로 가기</button>'), box = d.querySelector('#dp');
+  const d0 = day, had = countOf(d0), d = sheet('어느 날을 볼까요?', '<div id="dp"></div>', (day === t ? '<button class="btn line grow" id="dp-n">내일로 가기</button>' : '<button class="btn line grow" id="dp-t">오늘로 가기</button>') + (had.n ? `<button class="quiet" id="dp-del">${day === t ? '오늘' : md(day)} 기록 지우기</button>` : '')), box = d.querySelector('#dp'); d.classList.add('tall');
   const draw = () => { const { lead, n } = monthOf(m); box.innerHTML = `<div class="mo"><button class="ic" data-m="-1" aria-label="이전 달">${I.prev}</button><h2>${mTitle(m)}</h2><button class="ic" data-m="1" aria-label="다음 달"${m >= lastYm() ? ' disabled' : ''}>${I.next}</button></div><div class="wk" aria-hidden="true">${[...WD].map(x => `<span>${x}</span>`).join('')}</div><div class="gr">${'<span></span>'.repeat(lead)}${Array.from({ length: n }, (_, i) => dayCell(k, `${m}-${pad(i + 1)}`, i + 1)).join('')}</div>`; };
   draw(); box.onclick = e => { const b = e.target.closest('button'); if (!b) return; const q = b.dataset, x = q.day || q.off; if (x) { d.close(); go(x); } else if (q.m) { m = iso(new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + +q.m, 1, 12)).slice(0, 7); draw(); } };
+  const del = d.querySelector('#dp-del'); if (del) sure(del, () => { d.close(); wipe(d0); }, ` (${had.text})`);
   const b = d.querySelector('#dp-t'); if (b) b.onclick = () => { d.close(); go(t); }; const n = d.querySelector('#dp-n'); if (n) n.onclick = () => { d.close(); go(shift(today(), 1)); };
 };
 draft.addEventListener('input', () => { byHand = true; saveDraft(); grow(); });
@@ -2415,9 +2435,9 @@ function start(hot) {
   if (h.data) try { mergeStore(real, parseStore(h.data).r); } catch { } paintBand();
   let dr = '', dat = ''; try { dr = localStorage.getItem(DRAFT) || ''; dat = localStorage.getItem(DRAFTAT) || ''; if (dr && !okDate(dat)) localStorage.setItem(DRAFTAT, dat = today()); if (dr && dat < shift(today(), -7)) { dr = ''; localStorage.removeItem(DRAFT); localStorage.removeItem(DRAFTAT); } } catch { } byHand = true; draft.value = draftMem = typeof h.draft === 'string' && h.draft ? h.draft : dr;
   if (okDate(h.day) && h.day <= today()) day = h.day;
-  useCustom(S.custom); paintBanner(); if (draft.value.trim() && (!dr || dat === today())) openType(false); else { grow(); closeType(); } RT.init({ cfg: () => cfg().rest, vol: () => volOf('alarmVol'), paint: paintRest, label: restLabel, open: () => { document.querySelectorAll('dialog[open]').length || (show('log'), go(today())); } }); CL.init(() => cfg().clack, () => volOf('clackVol')); show(h.tab || { '#graph': 'graph', '#body': 'body' }[location.hash] || 'log'); goAt = -1e9; /* 처음 그린 것은 바뀐 게 아니에요 */ cloud.run(); if (location.hash === '#3d') exSheet('incline_bench_press'); // 휴대폰의 3D 상태 보기 (motion.js)
+  useCustom(S.custom); paintBanner(); if (draft.value.trim() && (!dr || dat === today())) openType(false); else { grow(); closeType(); } RT.init({ cfg: () => cfg().rest, vol: () => volOf('alarmVol'), paint: paintRest, label: restLabel, open: () => { document.querySelectorAll('dialog[open]').length || (show('log'), go(today())); } }); CL.init(() => cfg().clack, () => volOf('clackVol')); show(h.tab || { '#graph': 'graph', '#body': 'body' }[location.hash] || 'log'); smP = -1e9; /* 처음 그린 것은 바뀐 게 아니에요 */ cloud.run(); if (location.hash === '#3d') exSheet('incline_bench_press'); // 휴대폰의 3D 상태 보기 (motion.js)
 }
 try { window.claude?.hot?.snapshot?.(() => ({ tab, day, draft: demo ? draftMem : [typed0, draft.value].filter(Boolean).join('\n'), data: canWrite ? null : JSON.stringify(real) })); } catch { }
-SN.init({ day: $('#day'), box, buzz }); window.__gym = { mic, merge, cloud, get day() { return day; }, get S() { return S; }, get real() { return real; }, get b3() { return b3; }, get gb() { return gb; }, get mo() { return exOpen?.mo; }, get grow() { return { t: gT, L: gL(), run: !!(gRun || gEase), sel, days: gDays, show: growAt, pick, part: gPart, all: gAll }; }, get plan() { return getPlan(); }, get late() { return late; }, planOn, enter, get guard() { return Math.max(0, goAt + GUARD - performance.now()); }, backup: backupJson, get K() { return K(); }, get stack() { return stack; } }; // 시험용
+SN.init({ day: $('#day'), box, buzz }); window.__gym = { mic, merge, cloud, get day() { return day; }, get S() { return S; }, get real() { return real; }, get b3() { return b3; }, get gb() { return gb; }, get mo() { return exOpen?.mo; }, get grow() { return { t: gT, L: gL(), run: !!(gRun || gEase), sel, days: gDays, show: growAt, pick, part: gPart, all: gAll }; }, get plan() { return getPlan(); }, get late() { return late; }, planOn, enter, get guard() { return Math.max(0, Math.max(goP, smP) + TWICE - performance.now()); }, backup: backupJson, get K() { return K(); }, get stack() { return stack; } }; // 시험용
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data);
 })();

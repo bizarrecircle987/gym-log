@@ -51,7 +51,7 @@
   <div id="rest" hidden></div>
   <div id="scrim" aria-hidden="true"></div>
   <section id="composer" aria-label="운동 넣기"><div id="pull">
-    <button id="grip" aria-expanded="false" aria-controls="dock"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>위로 밀어 말하기</span></button>
+    <button id="shut" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span></span></button>
     <p id="mic-msg" role="status" hidden></p>
     <div id="write" hidden>
       <p id="w-live" aria-live="polite"></p>
@@ -60,8 +60,8 @@
       <div class="keys"><button id="b-close" class="btn line">닫기</button><button id="b-write" class="btn act grow">적기</button></div>
     </div>
     <div id="dock">
+      <div class="left"><button id="b-type">글로 적기</button><button id="b-add" data-act="manual">골라 적기</button><button id="b-rt" data-act="routines">루틴</button></div>
       <button id="b-mic" aria-label="말로 적기" aria-pressed="false"></button>
-      <div class="ways"><button id="b-add" data-act="manual">운동 고르기</button><button id="b-type">글로 쓰기</button><button id="b-rt" data-act="routines">루틴</button></div>
     </div>
   </div></section>
   <nav id="tabs" aria-label="화면"><button data-tab="log">기록</button><button data-tab="graph">그래프</button><button data-tab="body">몸</button></nav>
