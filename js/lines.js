@@ -24,10 +24,12 @@ function soft(v) { for (let k = 0; k < 3; k++) v = v.map((z, i) => i && i < v.le
 
 function make(all, o) {
   const B = o.body || 70, now = no(o.today), by = {}, memo = {}; let first = null;
-  const day = (m, d) => m[d] || (m[d] = { vol: 0, kg: 0 });
+  const day = (m, d) => m[d] || (m[d] = { vol: 0, kg: 0, top: 0 });
+  // 12회를 넘겨서만 하거나 시간으로 재는 운동은 1회 최대를 몰라요: 든 가장 무거운 무게, 무게가 없으면 가장 많은 횟수, 그것도 없으면 가장 긴 시간(top)
+  const tops = {}, longest = {}; all.forEach(s => { const t = s.kg > 0 ? 'kg' : s.reps > 0 ? 'reps' : 'sec', o = ['sec', 'reps', 'kg']; if (!(o.indexOf(tops[s.ex]) >= o.indexOf(t))) tops[s.ex] = t; longest[s.ex] = Math.max(longest[s.ex] || 0, s.sec || 0); });
   all.forEach(s => {
-    const e = D.byId(s.ex), d = no(s.date); if (!e || d > now) return; if (first === null || d < first) first = d; if (s.sec != null || !(s.reps > 0)) return;
-    const x = day(by[s.ex] = by[s.ex] || {}, d); x.vol += Math.max(0, (+s.kg || 0) + (e.bw || 0) * B) * s.reps; if (s.reps <= 12) x.kg = Math.max(x.kg, T.e1rm(s, B) || 0);
+    const e = D.byId(s.ex), d = no(s.date); if (!e || d > now) return; if (first === null || d < first) first = d;
+    const x = day(by[s.ex] = by[s.ex] || {}, d); x.top = Math.max(x.top, (tops[s.ex] === 'kg' ? s.kg : s[tops[s.ex]]) || 0); if (s.sec != null || !(s.reps > 0)) return; x.vol += Math.max(0, (+s.kg || 0) + (e.bw || 0) * B) * s.reps; if (s.reps <= 12) x.kg = Math.max(x.kg, T.e1rm(s, B) || 0);
   });
   // 부위: 가슴, 등, 하체(둔근까지)를 크게, 나머지는 작게. 이름은 data.js에서
   const gOf = id => D.MUSCLES.find(m => m.id === id).group, legs = [gOf('quads_rectus'), gOf('glute_max')], big = [gOf('chest_mid'), gOf('lats_upper')], cardio = D.byId('running').group;
@@ -54,7 +56,7 @@ function make(all, o) {
   }
 
   function weekly(id, k, p) {
-    const m = days(id), W = {}; for (const d in m) if (m[d][k] > 0) { const w = wk(+d); W[w] = k === 'vol' ? (W[w] || 0) + m[d].vol : Math.max(W[w] || 0, m[d].kg); }
+    const m = days(id), W = {}; for (const d in m) if (m[d][k] > 0) { const w = wk(+d); W[w] = k === 'vol' ? (W[w] || 0) + m[d].vol : Math.max(W[w] || 0, m[d][k]); }
     const f = wk(first) + ((first + 4) % 7 > 1 ? 1 : 0), ever = Object.keys(W).map(Number).sort((a, b) => a - b), t = ever.filter(w => w >= f && w <= p.b), open = p.b === wk(now + 1) - 1 && W[p.b + 1]; // 첫 주가 화요일 뒤에 시작됐으면 반쪽이라 빼요
     const only = ever.filter(w => w <= p.b).pop(); if (!t.length && only != null && p.b + 1 - only > 3) return open ? { kind: 'again', pts: [{ x: sun(p.b), v: open }] } : { kind: 'rest', pts: [], out: only < p.a }; // 반쪽 첫 주뿐이고 오래됐으면 시작이 아니라 쉬는 중
     if (!t.length) return open || ever.some(w => w <= p.b) ? { kind: 'start', pts: [{ x: sun(p.b), v: open || W[ever[0]] }] } : { kind: 'none', pts: [] };
@@ -66,7 +68,7 @@ function make(all, o) {
       for (let w = Math.max(a, p.a); w <= end; w++) xs.push(k === 'vol' ? w : Math.min(w, z)); if (!obs.some(q => q.v)) return;
       if (pts.length && k === 'vol') pts.push({ x: (pts[pts.length - 1].x + sun(a)) / 2, v: 0 }); // 쉰 동안은 가운데에서 0까지 내려갔다 와요
       const few = k === 'vol' && l.length < .6 * (end - a + 1); rare = rare || few;
-      smooth(obs, xs, few, typ, k === 'vol' ? .12 : .05).forEach((v, j) => pts.push({ x: sun(Math.max(a, p.a) + j), v }));
+      (k === 'top' ? xs.map(x => W[l.filter(w => w <= x).pop()]) : smooth(obs, xs, few, typ, k === 'vol' ? .12 : .05)).forEach((v, j) => pts.push({ x: sun(Math.max(a, p.a) + j), v }));
     });
     const seen = t.filter(w => w >= p.a);
     if (rest || !pts.length) return { kind: open && rest ? 'again' : 'rest', pts: pts.length > 1 ? pts : [], out: !seen.length && !open };
@@ -94,16 +96,21 @@ function make(all, o) {
     else { const x = Math.round(a.v), y = Math.round(b.v); r.from = [String(x), 'kg']; r.to = [String(y), 'kg']; r.d = y - x; r.u = 'kg'; r.kind = !r.d || Math.abs(r.r) < .015 ? 'same' : r.d > 0 ? 'up' : 'down'; }
     return r;
   }
+  function best(r) { // top의 숫자: 그 주에 든 그대로
+    const t = tops[r.id], min = t === 'sec' && longest[r.id] >= 600, one = v => Math.round((min ? v / 60 : v) * 10) / 10, a = r.pts[0], b = r.pts[r.pts.length - 1]; r.top = true; r.u = t === 'kg' ? 'kg' : t === 'reps' ? '회' : min ? '분' : '초'; r.r = null;
+    r.cmp = r.kind === 'line'; if (!r.cmp) { if (r.kind === 'start' && b) r.to = [String(one(b.v)), r.u]; return r; }
+    r.from = [String(one(a.v)), r.u]; r.to = [String(one(b.v)), r.u]; r.d = Math.round((one(b.v) - one(a.v)) * 10) / 10; r.r = b.v / a.v - 1; r.kind = !r.d ? 'same' : r.d > 0 ? 'up' : 'down'; return r;
+  }
   const lines = {};
   function line(id, k, p) {
     const key = [id, k, p.by, p.a, p.b, p.n, p.to].join(); if (lines[key]) return lines[key]; const pt = part(id);
     const r = pt && k === 'kg' ? index(pt, p) : p.by === 'day' ? daily(id, k, p) : weekly(id, k, p);
-    if (!pt && k === 'kg' && r.kind !== 'line' && line(id, 'vol', p).kind !== r.kind) { r.kind = 'few'; r.pts = []; r.out = true; } // 하고는 있지만 12회 이하로 한 세트가 모자라요
+    if (!pt && k === 'kg' && r.kind !== 'line' && weekly(id, 'top', p).kind !== r.kind) return (lines[key] = best({ ...weekly(id, 'top', p), id, name: D.byId(id)?.name || '', part: false })); // 하고는 있지만 12회 이하로 한 세트가 모자라요
     return (lines[key] = words({ ...r, id, name: pt ? pt.name : D.byId(id)?.name || '', part: !!pt }, k, !!pt));
   }
   /* 운동 줄: 많이 는 것부터, 견줄 수 없는 것은 뒤에. 이 기간에 안 한 운동은 빼요 */
   function rows(k, p, pid) {
-    const s = r => !r.cmp ? -1e9 : k === 'kg' ? r.d : r.r;
+    const s = r => !r.cmp ? -1e9 : k !== 'kg' ? r.r : r.u === 'kg' ? r.d : r.r - 1e6;
     return exs(part(pid)).map(e => line(e, k, p)).filter(r => r.kind !== 'none' && !r.out && !(p.by === 'day' && r.kind === 'rest')).sort((a, b) => s(b) - s(a) || (b.r || 0) - (a.r || 0) || (a.name < b.name ? -1 : 1));
   }
   return { period, parts, part, rows, line, can: id => !!part(id) || !!by[id] };

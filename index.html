@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#dfe5e7">
 <script src="js/boot.js"></script>
 <title>운동 기록</title>
-<meta name="claude:search" content="말하거나 적으면 저장되는 한국어 운동 기록 앱이에요. 루틴을 불러와 세트를 하나씩 채우고, 쉬는 시간을 재고, 기간별로 중량·횟수·볼륨이 어떻게 달라졌는지 달력과 그래프로 보고, 돌려 볼 수 있는 3D 몸에서 근육별 자극량을, 운동마다 어떤 근육을 쓰는지를 확인해요. 헬스 일지, 운동 일기, workout log, gym tracker.">
+<meta name="claude:search" content="말하거나 적으면 저장되는 한국어 운동 기록 앱이에요. 루틴을 불러와 세트를 하나씩 채우고, 쉬는 시간을 재고, 기간별로 무게와 볼륨이 어떻게 달라졌는지 그래프로 보고, 돌려 볼 수 있는 3D 몸에서 근육별 자극량을, 운동마다 어떤 근육을 쓰는지를 확인해요. 헬스 일지, 운동 일기, workout log, gym tracker.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -37,18 +37,13 @@
   <main id="v-body" class="view" hidden>
     <div class="scroller" id="bodyscroll">
       <h1 id="gd"></h1>
-      <div id="stage" class="stage"><div id="g3d" role="img" aria-label="한 만큼 커지고 붉어지는 몸. 옆으로 끌면 돌아가고 두 손가락으로 벌리면 커져요"></div><div id="g3d-msg" role="status"></div><button id="g-all" aria-expanded="false" aria-controls="g-nums" hidden>자세히</button><button id="g-turn" hidden>뒤 보기</button></div>
+      <div id="stage" class="stage"><div id="g3d" role="img" aria-label="한 만큼 커지고 붉어지는 몸. 옆으로 끌면 돌아가고 두 손가락으로 벌리면 커져요"></div><div id="g3d-msg" role="status"></div><p id="g-mu" role="status"></p></div>
       <div id="g-nums"></div>
-      <div id="g-bar"><button id="g-play" aria-label="처음부터 다시 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5v19L21 12z"/></svg></button><div id="g-rail" role="slider" tabindex="0" aria-label="날짜 고르기" aria-valuemin="0"><i></i><i id="g-fill"></i><b id="g-knob"></b></div></div>
+      <div id="g-bar"><div id="g-rail" role="slider" tabindex="0" aria-label="날짜 고르기" aria-valuemin="0"><i></i><i id="g-fill"></i><b id="g-knob"></b></div></div>
       <div id="b-per"></div>
     </div>
   </main>
 
-  <div id="park" hidden><div id="rig">
-    <div id="b3d"></div>
-    <div id="b3d-msg" role="status"></div>
-    <button id="fb" class="btn line sm" hidden></button>
-  </div></div>
   <div id="rest" hidden></div>
   <div id="scrim" aria-hidden="true"></div>
   <section id="composer" aria-label="운동 넣기"><div id="pull">
@@ -74,7 +69,6 @@
 <script src="js/stats.js"></script>
 <script src="js/calc.js"></script>
 <script src="js/lines.js"></script>
-<script src="js/body3d.js"></script>
 <script src="js/grown.js"></script>
 <script src="js/art.js"></script>
 <script src="js/bar.js"></script>
