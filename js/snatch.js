@@ -23,7 +23,7 @@ const NAME = '.exn h2,.mn', KG = '.kg,.mk', DOT = '.st[data-key],.pips i', BLOCK
 const fs = e => parseFloat(getComputedStyle($('.nu,.bw', e) || e).fontSize) * (e.offsetWidth ? e.getBoundingClientRect().width / e.offsetWidth : 1), secs = () => $$('.ex', day);
 /* 무게는 글자마다: 숫자와 kg의 크기 비가 한 줄과 큰 것에서 달라요 */
 const bits = k => [...k.children].filter(e => !e.classList.contains('hs')).map(e => { const r = rect(e), c = getComputedStyle(e), z = e.offsetHeight ? r.h / e.offsetHeight : 1, pad = (parseFloat(c.paddingTop) - parseFloat(c.paddingBottom)) / 2; return { e, x: r.cx, y: r.cy + pad * z, pad, f: parseFloat(c.fontSize) * z }; });
-const shot = () => new Map(secs().map(x => { const n = $(NAME, x), k = $(KG, x), min = x.classList.contains('min'); return [x.dataset.ex, { min, at: rect(x), n: { ...rect(n), f: fs(n) }, k: { ...rect(k), f: fs(k), b: bits(k) }, p: own(DOT, x).map(rect), pad: parseFloat(getComputedStyle(n).paddingTop), ...(min ? { row: $('button', x) } : { s: $$(BLOCK, x).map(rect) }) }]; }));
+const shot = () => Object.assign(new Map(secs().map(x => { const n = $(NAME, x), k = $(KG, x), min = x.classList.contains('min'); return [x.dataset.ex, { min, at: rect(x), n: { ...rect(n), f: fs(n) }, k: { ...rect(k), f: fs(k), b: bits(k) }, p: own(DOT, x).map(rect), pad: parseFloat(getComputedStyle(n).paddingTop), ...(min ? { row: $('button', x) } : { s: $$(BLOCK, x).map(rect) }) }]; })), { put: day.nextElementSibling?.offsetHeight ? rect(day.nextElementSibling).y : null });
 
 // ── 옛 자리 → 새 자리
 /* m = {T, q(t) 0→1, late(t) 늦게 나타나는 것, bar(t) 봉, y(t) 줄의 흔들림, hold 줄이 움직이기 시작하는 때, rack 옛 거치대의 자리, up 다 한 운동, land 그것이 한 줄이 되는 때, down 다음 바벨이 앉는 때} */
@@ -34,6 +34,7 @@ const shutter = (a, b) => ({ T: b + 84, hold: a, q: t => kf(t, [[a, 0], [b, 1, '
 let live = null; // 지금 도는 flip 하나
 function flip(was, m = OPEN, at = 0) {
   const list = secs(), move = (el, f, ps) => { run(el, m.T, f, ps, at).onfinish = free; }; live = { was, m, t0: performance.now() - at }; step = $$(DOT, day).length > 40 ? 16 : 8;
+  const P = day.nextElementSibling, pd = P?.offsetHeight && was.put != null ? was.put - rect(P).y : 0; if (Math.abs(pd) > 1) move(P, t => ({ transform: `translateY(${(pd * (1 - m.q(t))).toFixed(2)}px)` })); // 목록 아래의 운동 넣기
   list.map(x => { // 먼저 다 재고, 그다음에 움직여요
     const a = was.get(x.dataset.ex), n = $(NAME, x), k = $(KG, x), min = x.classList.contains('min'); return a ? { x, a, min, n, k, S: rect(x), N: rect(n), Q: rect(k), B: bits(k), sn: a.n.f / fs(n), sk: a.k.f / fs(k), pad: parseFloat(getComputedStyle(n).paddingTop), dots: own(DOT, x).map(e => [e, rect(e)]), blocks: min ? [] : $$(BLOCK, x).map(e => [e, rect(e)]) } : { x };
   }).forEach(({ x, a, min, n, k, S, N, Q, B, sn, sk, pad, dots, blocks }) => {
