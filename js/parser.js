@@ -782,6 +782,43 @@
     for (i = 0; i < names.length; i++) if (bare(names[i]) && bare(names[i]) === bare(said)) return names[i];
     var c = names.filter(function (n) { return core(n) && core(n) === core(said); }); return c.length === 1 ? c[0] : null;
   }
+  /* 루틴 이름만 말해도: 받아쓰기마다 다르게 적는 것(띄어쓰기, 숫자, 영어, 조사, '할게', '시작')을 한 모양으로 맞춰 견줘요.
+     routineAt(들은 말, 이름들) → null | {at:[몇째 이름], loose, said:'루틴'이라고 했는지}. 문장에 다른 말이 남으면 null */
+  var ABC = '에이 비 시 디 이 에프 지 에이치 아이 제이 케이 엘 엠 엔 오 피 큐 알 에스 티 유 브이 더블유 엑스 와이 제트'.split(' '), EN = { day: '데이', push: '푸시', pull: '풀', leg: '레그', legs: '레그', upper: '어퍼', lower: '로어', full: '풀', body: '바디', chest: '체스트', back: '백', arm: '암', routine: '루틴' };
+  var R_PRE = /^(?:(?:오늘은|오늘|자|음|어|아|그럼|이제|내|저장한|만들어\s*둔)\s+)+/, R_END = [/루틴$/, /(?:으로|로|을|를|은|는|이요|요|이야|야|이에요|예요|이다|입니다|좀)$/, /(?:해|하자|할게요?|할께요?|할래요?|할거야|할거예요|해줘요?|해주세요|가자|부탁해요?)$/, /시작(?:해|하자|할게|할래|할게요|해줘|해주세요)?$/, /(?:불러|꺼내|가져|넣어|추가해?|열어|켜)(?:와|오자|봐)?(?:줘|주세요|줘요|요)?$/];
+  var R_PART = /상하체|상체|하체|전신|가슴|어깨|이두|삼두|전완|복근|둔근|허벅지|종아리|승모|유산소|스트레칭|푸시|레그|상부|하부|오전|오후|아침|저녁|[월화수목금토일]요일|[등팔풀윗밑앞뒤옆안못위]|아래|아랫|중간/g;
+  function rNum(d) { var n = +d, o = ''; if (d.length > 4) return d.split('').map(function (c) { return '영일이삼사오육칠팔구'[+c]; }).join(''); if (!n) return '영'; ['천', '백', '십', ''].forEach(function (u, i) { var q = Math.floor(n / [1000, 100, 10, 1][i]) % 10; if (q) o += (q > 1 || !u ? ' 일이삼사오육칠팔구'[q] : '') + u; }); return o; }
+  function rRaw(x) { return String(x || '').normalize('NFC').toLowerCase().replace(/[^0-9a-z가-힣ㄱ-ㅎ×*\s]+/g, ' '); }
+  function rKey(x) {
+    return x.replace(/(\d)\s*(?:[x×*]|by|바이|곱하기)\s*(?=\d)/g, '$1바이').replace(/[a-z]+/g, function (w) { return EN[w] || w; }).replace(/[\s×*]+/g, '')
+      .replace(/데이(원|투|쓰리)/g, function (m, a) { return '데이' + { 원: '일', 투: '이', 쓰리: '삼' }[a]; }).replace(/\d+/g, rNum).replace(/[a-z]/g, function (c) { return ABC[c.charCodeAt(0) - 97]; })
+      .replace(/푸쉬/g, '푸시').replace(/씨/g, '시').replace(/다리/g, '하체').replace(/엉덩이|힙/g, '둔근').replace(/코어/g, '복근');
+  }
+  // 한 글자만 잘못 들은 것인지. 숫자나 부위가 다르면 다른 루틴이에요
+  function rNear(a, b) {
+    if (a === b || Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
+    var i = 0, j = 0, pa = a.match(R_PART) || [], pb = b.match(R_PART) || [], num = /[영공일이삼사오육칠팔구십백비시디지피티]/;
+    while (i < a.length && a[i] === b[i]) i++; while (j < Math.min(a.length, b.length) - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+    var x = a.slice(i, a.length - j), y = b.slice(i, b.length - j); if (x.length > 1 || y.length > 1 || num.test(x) || num.test(y)) return false;
+    if (!x || !y) return i > 0 && j > 0 && pa.join() === pb.join();
+    if (pa.some(function (w) { return pb.indexOf(w) < 0; })) return false;
+    var p = x.charCodeAt(0) - 44032, q = y.charCodeAt(0) - 44032; if (p < 0 || q < 0) return false;
+    return (Math.floor(p / 588) !== Math.floor(q / 588)) + (Math.floor(p % 588 / 28) !== Math.floor(q % 588 / 28)) + (p % 28 !== q % 28) <= 2;
+  }
+  function routineAt(text, names) {
+    var t = rRaw(text).trim(), V = [], said = false; if (!t || t.length > 60 || !names || !names.length) return null;
+    (function add(x, r, n) { var s = x.replace(/\s+/g, ''); if (!s || V.some(function (v) { return v.s === s && v.r === r; })) return; V.push({ s: s, k: rKey(x), r: r }); if (n < 5) R_END.forEach(function (e, i) { var y = s.replace(e, ''); if (y && y !== s) add(x.replace(new RegExp(s.slice(y.length).split('').join('\\s*') + '\\s*$'), ''), r || !i, n + 1); }); })(t, false, 0);
+    var u = t.replace(R_PRE, ''); if (u !== t && u) { var w = routineAt(u, names); }
+    V.sort(function (a, b) { return b.s.length - a.s.length; }); said = V.some(function (v) { return v.r; });
+    var N = names.map(function (n) { var x = rRaw(n), k = rKey(x), b = k.replace(/루틴$/, ''); return { s: x.replace(/\s+/g, ''), k: k, b: b, c: b.replace(/(?:하는)?(?:날|데이)$/, '') }; });
+    function core(v) { return v.k.replace(/루틴$/, '').replace(/(?:하는)?(?:날|데이)$/, ''); } function day(v) { return v.r || /(?:날|데이)$/.test(v.k); }
+    var T = [function (v, n) { return n.s === v.s; }, function (v, n) { return n.k === v.k; }, function (v, n) { return n.b && n.b === v.k; }, function (v, n) { return day(v) && n.c && n.c === core(v); }, function (v, n) { return day(v) && v.k.length > 1 && n.b.indexOf(v.k) === 0; }, function (v, n) { return rNear(v.k, n.k) || rNear(v.k, n.b); }];
+    for (var i = 0; i < T.length; i++) {
+      if (w && !w.loose && i > 2 || w && w.tier <= i) return w;
+      for (var j = 0; j < V.length; j++) { var at = []; N.forEach(function (n, a) { if (n.s && (V[j].r || !/^\d+$/.test(n.s)) && T[i](V[j], n)) at.push(a); }); if (at.length) return { at: at, loose: i > 2, said: said, tier: i }; }
+    }
+    return w || null;
+  }
   function parse(text, ctx) {
     ctx = ctx || {};
     var today = ctx.today || localToday(), idx = getIndex(), command = null;
@@ -959,7 +996,7 @@
   }
   // 별칭과 똑같은 이름이면 그 운동 id
   function known(name) { return getIndex().map[key(name)] || null; }
-  var api = { labels: labels, perSet: perSet, labelEnd: labelEnd, cancelled: cancelled, parse: parse, number: number, known: known, guess: guess, near: near, opens: opens, jamo: jamo, dist: dist };
+  var api = { routineAt: routineAt, labels: labels, perSet: perSet, labelEnd: labelEnd, cancelled: cancelled, parse: parse, number: number, known: known, guess: guess, near: near, opens: opens, jamo: jamo, dist: dist };
   root.GymParser = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

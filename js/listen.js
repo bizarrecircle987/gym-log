@@ -397,18 +397,40 @@
   var WILL = /\s*(?:할\s?(?:거야|거예요|거에요|거임|거|게요?|래요?|예정이?야?)|하자|해야지|하려고)\s*[.!]*$/, RTN = /^(.{1,24}?)\s*(루틴|하는\s?날)(?:\s*(?:을|를|으로|로|이야|이에요))?(?:\s*(?:좀\s*)?(?:넣어|불러\s?와|불러|추가해?|해|잡아)\s*(?:줘|줘요|주세요|놔)?)?\s*[.!]*$/;
   function soon(text, o) {
     var said = clean(text), back = /^(.+?)\s+(내일\s?모레|모레|내일|글피)(?:에)?[.!]*$/.exec(said), m = o.today && !o.open && SOON.exec(back ? back[2] + ' ' + back[1] : said); if (!m) return null; var w = m[1], rest = m[3].replace(/^(?:아침|점심|저녁|밤|새벽|오전|오후)(?:에는|에|은)?\s+/, '').replace(/^할\s?(?:운동|거)(?:은|는)?\s+/, ''), last = rest.replace(WILL, '').trim(), t = o.today.split('-').map(Number), wd = new Date(Date.UTC(t[0], t[1] - 1, t[2])).getUTCDay();
-    if (!last || DAYS.test(last) || DID.test(rest)) return null;
+    if (!last || DID.test(rest)) return null;
     var n = m[2] ? 7 - (wd + 6) % 7 + ('일월화수목금토'.indexOf(m[2]) + 6) % 7 : /모레/.test(w) ? 2 : w === '글피' ? 3 : 1, date = new Date(Date.UTC(t[0], t[1] - 1, t[2] + n)).toISOString().slice(0, 10);
-    var q = RTN.exec(last); if (q && !/\d|[,，]|kg|킬로|세트|회/.test(q[1])) return { tidy: [], command: 'routine', name: q[2] === '루틴' ? q[1] : q[1] + ' 하는 날', date: date, unused: '', hold: null, filled: [], picked: 0, state: 'command', ask: null, askText: '', did: false, base: clean(text) };
+    var alt0 = (o.names || o.alternatives || []).map(function (a) { var x = SOON.exec(clean(a)); return x && x[1] === w ? x[3].replace(WILL, '') : ''; }).filter(Boolean), nm = named(last, o, alt0); if (!nm && DAYS.test(last)) return null;
+    var q = RTN.exec(last); if (nm || q && !/\d|[,，]|kg|킬로|세트|회/.test(q[1])) return { tidy: [], command: 'routine', name: !q ? nm.name : q[2] === '루틴' ? q[1] : q[1] + ' 하는 날', at: nm ? nm.at : undefined, date: date, unused: '', hold: null, filled: [], picked: 0, state: 'command', ask: null, askText: '', did: false, base: clean(text) };
     var alt = (o.alternatives || []).map(function (a) { var x = SOON.exec(clean(a)); return x && x[1] === w ? x[3].replace(WILL, '') : ''; }).filter(Boolean), r = hear1(last, Object.assign({}, o, { alternatives: alt }));
     if (r.command && r.command !== 'routine') { if (r.bare) return r; r.command = null; r.state = 'lost'; r.tidy = []; r.unused = clean(text); return r; } // '내일 … 지워줘'가 오늘 기록을 지우지 않게
     if (!r.tidy.length || r.tidy.some(function (i) { return i.dateSaid; })) return o.partial && !r.tidy.length ? r : null;
     r.tidy.forEach(function (i) { i.date = date; i.dateSaid = true; }); return r;
   }
-  function understand(text, o) { o = o || {}; return soon(text, o) || hear1(text, o); }
+  /* 루틴 이름만 말했는지. 이름 그대로면 운동 이름과 같아도 루틴, 비슷하기만 하면 운동이 먼저예요. at이 여럿이면 화면이 골라 달라고 해요 */
+  function named(text, o, alts) {
+    if (!o.routines || !o.routines.length || o.open || !clean(text)) return null;
+    var r = read(text, o), ex = r.tidy.length > 0, m = P.routineAt(text, o.routines), got = null; if (r.command && r.command !== 'routine' || m && !m.loose && o.partial && ex) return null;
+    if (m && !m.loose) got = m;
+    else {
+      if (!ex && !r.notDone && !DID.test(clean(text)) && !DAYS.test(clean(text).replace(/^오늘(?:은)?\s+/, ''))) (alts || []).slice(0, 4).forEach(function (a) { var x = P.routineAt(a, o.routines); if (!x || x.loose) return; if (!got) got = { at: x.at.slice(), loose: true }; else x.at.forEach(function (i) { if (got.at.indexOf(i) < 0) got.at.push(i); }); });
+      if (!got && m && (!ex || m.said && m.tier === 3)) got = m;
+      if (!got && !ex && !r.notDone && !DID.test(clean(text)) && !o.partial) (alts || []).slice(0, 4).some(function (a) { return got = P.routineAt(a, o.routines); });
+    }
+    if (!got || r.command === 'routine' && got.at.length === 1 && o.routines.indexOf(r.name) >= 0) return null; // '가슴 하는 날 불러와'는 예전 그대로
+    return { at: got.at, name: o.routines[got.at[0]] };
+  }
+  /* '어제 가슴 하는 날 (했어)': 저장한 루틴 이름과 맞을 때만. 화면이 그날 것으로 물어보고 적어요. 운동 문장은 건드리지 않아요 */
+  var AGO = /^(어제|그제|그저께|엊그제)(?:에는|에|는)?\s+(.+)$/, DONE = /\s*했(?:어요?|다|음|습니다)\s*[.!]*$/;
+  function ago(text, o) {
+    var said = clean(text), m = o.today && !o.open && o.routines && AGO.exec(said); if (!m || P.routineAt(said, o.routines)) return null;
+    var alts = (o.names || o.alternatives || []).map(function (a) { var x = AGO.exec(clean(a)); return x && x[1] === m[1] ? x[2].replace(DONE, '') : ''; }).filter(Boolean), nm = named(m[2].replace(DONE, ''), o, alts); if (!nm) return null;
+    var t = o.today.split('-').map(Number), date = new Date(Date.UTC(t[0], t[1] - 1, t[2] - (m[1] === '어제' ? 1 : 2))).toISOString().slice(0, 10);
+    return { tidy: [], command: 'routine', name: nm.name, at: nm.at, date: date, unused: '', hold: null, filled: [], picked: 0, state: 'command', ask: null, askText: '', did: false, base: said };
+  }
+  function understand(text, o) { o = o || {}; return soon(text, o) || ago(text, o) || hear1(text, o); }
   function hear1(text, o) {
     o = o || {};
-    var list = [text].concat(o.alternatives || []), seen = {}, best = null, res = { tidy: [], command: null, unused: '', hold: null, filled: [], picked: 0, state: 'empty', ask: null, askText: '' };
+    var list0 = text, list = [text].concat(o.alternatives || []), seen = {}, best = null, res = { tidy: [], command: null, unused: '', hold: null, filled: [], picked: 0, state: 'empty', ask: null, askText: '' };
     if (o.open && clean(text)) {
       for (var k = 0; k < list.length; k++) { var g = fill(o.open, list[k], o); if (g) { res.tidy = [g.it]; res.filled = g.got; res.hold = g.hold; res.picked = k; return state(res, o); } }
     }
@@ -416,6 +438,7 @@
     var cut = P.cancelled(text); if (cut.cleared) { if (!cut.rest) { res.command = 'undo'; res.bare = true; res.cleared = true; res.heard = ''; res.base = ''; return state(res, o, clean(text)); } list = [cut.rest]; res.cleared = true; } else if (cut.drop !== undefined) list = [cut.rest];
     else if (cut.rest !== clean(text)) list[0] = cut.rest;
     text = list[0]; res.heard = text;
+    var nm = named(cut.cleared || cut.drop !== undefined ? text : list0, o, cut.cleared ? [] : o.names || o.alternatives); if (nm) { res.command = 'routine'; res.name = nm.name; res.at = nm.at; res.base = clean(text); return state(res, o, clean(text)); }
     list.forEach(function (t, n) {
       var c = clean(t); if (seen[c] || n > 4) return; seen[c] = 1;
       var r = read(t, o), s = score(r) - n * .3; if (n && best && best.r.notDone || n && r.command) return; // 다른 후보만 보고 지우거나 루틴을 바꾸지 않아요
@@ -469,14 +492,14 @@
 
   // 마이크를 한 번 누른 동안. start()는 늘 빈 상태에서 시작해요
   function session(ctx) {
-    var kept = '', cur = '', open = null, last = null;
+    var kept = '', cur = '', open = null, last = null, alts = [];
     var get = typeof ctx === 'function' ? ctx : function () { return ctx || {}; };
     function run(text, o) { return understand(text, Object.assign({}, get(), o)); }
     return {
-      start: function (gap) { kept = cur = ''; open = gap || null; last = run('', {}); return last; },                       // gap: 화면에서 빈칸을 눌러 다시 말할 때만
-      hear: function (h) { cur = h.text; last = run((kept + ' ' + h.text).trim(), { partial: h.partial, open: open, prev: last, alternatives: (h.alternatives || []).map(function (a) { return (kept + ' ' + a).trim(); }) }); return last; },
-      restart: function () { kept = (kept + ' ' + cur).trim(); cur = ''; },                                                 // 인식기가 혼자 끊겨 다시 켤 때
-      end: function () { last = run((kept + ' ' + cur).trim(), { open: open }); return last; },
+      start: function (gap) { kept = cur = ''; alts = []; open = gap || null; last = run('', {}); return last; },                       // gap: 화면에서 빈칸을 눌러 다시 말할 때만
+      hear: function (h) { cur = h.text; alts = (h.alternatives || []).map(function (a) { return (kept + ' ' + a).trim(); }); last = run((kept + ' ' + h.text).trim(), { partial: h.partial, open: open, prev: last, alternatives: alts }); return last; },
+      restart: function () { kept = (kept + ' ' + cur).trim(); cur = ''; alts = []; },                                      // 인식기가 혼자 끊겨 다시 켤 때
+      end: function () { last = run((kept + ' ' + cur).trim(), { open: open, names: alts }); return last; }, // names: 다른 후보는 루틴 이름에만 써요
       get heard() { return (kept + ' ' + cur).trim(); }, get result() { return last; }
     };
   }
