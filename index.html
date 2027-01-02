@@ -53,14 +53,9 @@
   <section id="composer" aria-label="운동 넣기"><div id="pull">
     <button id="shut" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span></span></button>
     <p id="mic-msg" role="status" hidden></p>
-    <div id="write" hidden>
-      <p id="w-live" aria-live="polite"></p>
-      <label class="sr" for="draft">오늘 한 운동</label>
-      <textarea id="draft" rows="1" autocomplete="off" placeholder="벤치프레스 60kg 10회 3세트"></textarea>
-      <div class="keys"><button id="b-close" class="btn line">닫기</button><button id="b-write" class="btn act grow">적기</button></div>
-    </div>
+    <textarea id="draft" aria-hidden="true" tabindex="-1" hidden></textarea>
     <div id="dock">
-      <div class="left"><button id="b-type">글로 적기</button><button id="b-add" data-act="manual">골라 적기</button><button id="b-rt" data-act="routines">루틴</button></div>
+      <div class="left"></div>
       <button id="b-mic" aria-label="말로 적기" aria-pressed="false"></button>
     </div>
   </div></section>
@@ -72,6 +67,7 @@
 <script src="js/moves.js"></script>
 <script src="js/how.js"></script>
 <script src="js/motion.js"></script>
+<script src="js/find.js"></script>
 <script src="js/parser.js"></script>
 <script src="js/listen.js"></script>
 <script src="js/stats.js"></script>

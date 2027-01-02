@@ -389,9 +389,9 @@ function placeToast() {
   const t = $('#toast'); if (!t.matches(':popover-open')) return; const d = t.closest('dialog'), H = innerHeight, h = t.offsetHeight, top = e => { const c = e?.getBoundingClientRect(); return c?.height ? c.top : H; };
   let y; if (d) { const f = top(d.querySelector('.f')), a = d.getBoundingClientRect().top; y = d.classList.contains('say') || a < h + 16 ? f - h - 8 : a - h - 8; }
   else {
-    const app = $('#app'), up = app.classList.contains('up'); y = Math.min(top($('#rest')), top($('#tabs')), up || app.classList.contains('typing') ? top($('#pull')) : H) - h - 8;
+    const app = $('#app'), up = app.classList.contains('up'); y = Math.min(top($('#rest')), top($('#tabs')), up ? top($('#pull')) : H) - h - 8;
     const free = v => ![...$$('main:not([hidden]) :is(button,summary,a,input)')].some(b => { const c = b.getBoundingClientRect(); return c.height && c.top < v + h && c.bottom > v; });
-    if (!up && tab === 'log' && !app.classList.contains('typing') && !free(y)) { const c = $('#d-main').getBoundingClientRect(), v = Math.max(4, c.bottom - h); if (c.top >= 0 && free(v)) y = v; }
+    if (!up && tab === 'log' && !free(y)) { const c = $('#d-main').getBoundingClientRect(), v = Math.max(4, c.bottom - h); if (c.top >= 0 && free(v)) y = v; }
   }
   t.style.top = Math.max(4, y) + 'px';
 }
@@ -761,7 +761,6 @@ function renderDay(moved, play = scene) { // moved: 다시 그린 뒤, 움직이
   $('#d-main').classList.toggle('far', Math.abs(diff) > 1); $('#d-full').textContent = Math.abs(diff) > 1 ? `${WD[at(day).getDay()]}요일` : `${md(day)} ${WD[at(day).getDay()]}요일`;
   $('#d-cnt').innerHTML = p?.ah && !list.length ? todo.length ? `<i class="nu">${todo.length}</i><small>세트</small><span class="sr">예정</span>` : '' : list.length || todo.length ? `<b class="nu">${list.length}</b>${todo.length ? `<i class="nu" aria-hidden="true">/${list.length + todo.length}</i>` : ''}<small>세트</small>${todo.length ? `<span class="sr">했어요, 예정 ${todo.length}</span>` : ''}` : lay ? `<b class="nu">0</b><i class="nu">/${routineItems(lay).reduce((a, i) => a + i.sets.length, 0)}</i><small>세트</small>` : ''; // 한 것/오늘 모두
   if (fresh || !$('#late').hidden) lateLine(fresh || tidy); if (fresh || !$('#notice').hidden) notice(); paintSync(); $('#d-now').hidden = day === t;
-  draft.placeholder = day === t ? used() ? '오늘 한 운동' : '예) 벤치 60에 10개 3세트' : day > t ? `${near(day)} 할 운동` : `${md(day)}에 한 운동을 적어요`;
   rows.clear(); const g = byEx(list), seen = new Set(), l = [], loose = [], pre = [];
   if (p) for (const it of p.items) if (!seen.has(it.ex)) { seen.add(it.ex); const q = todo.filter(o => o.ex === it.ex), ss = g.get(it.ex) || [], x = [it.ex, ss, q, it.last]; if (ss.length || q.length || it.last) it.ts ? loose.push([it.ts, x]) : l.push(x); }
   for (const [ex, ss] of g) if (!seen.has(ex)) loose.push([ss[0].ts, [ex, ss, []]]); if (day !== t) for (const [ex, x] of ghosts) if (!g.has(ex)) loose.push([x.ts, [ex, [], [], x.last]]);
@@ -1385,31 +1384,71 @@ function credits() {
 
 // 운동 고르기
 const norm = s => String(s).toLowerCase().replace(/\s+/g, '');
-function picker(title, cb, q = '', many = false) { // many: 여러 개를 골라 한 번에
-  const d = sheet(title, `<div class="stick"><input type="search" id="pk-q" placeholder="운동 이름으로 찾기" aria-label="운동 이름으로 찾기" autocomplete="off" value="${esc(q)}"></div><div class="plist"></div>`, many ? '<button class="btn act grow" id="pk-ok" disabled>운동을 골라 주세요</button>' : '', { cls: 'tall full' });
-  const got = new Set(), ok = d.querySelector('#pk-ok'), take = id => { if (!many) { d.close(); unhide([id]); return cb(id); } got.has(id) ? got.delete(id) : got.add(id); ok.disabled = !got.size; ok.textContent = got.size ? `${got.size}개 넣기` : '운동을 골라 주세요'; $$('[data-ex]', d).forEach(b => b.setAttribute('aria-pressed', got.has(b.dataset.ex))); };
+/* 운동 찾기: 칸 하나(이름이면 거르고, '벤치 60 10개 5세트'면 첫 줄에 알아들은 세트), 그 밑에 몸과 부위, 그 밑에 목록.
+   운동을 고르는 곳은 모두 이 창이에요. cb가 없으면 보던 날에 넣기, many: 여러 개를 골라 한 번에 */
+let fd = null; // 열려 있는 운동 찾기 {d, stage, off, wake}
+const FQ = 'bench_press squat lat_pulldown incline_db_press barbell_row overhead_press lateral_raise leg_press cable_pushdown barbell_curl'.split(' '); // 기록이 없을 때만
+let noBody = false, miss = 0; // 몸이 세 번 안 나왔으면 글자만 (한 번은 지하에서 파일을 못 받은 것일 수 있어요)
+const thrift = () => { const c = navigator.connection; return !!(c && (c.saveData || /2g/.test(c.effectiveType || ''))); };
+function picker(title, cb, q = '', many = false) {
+  const up = fd?.d.open ? fd : null; up?.off(); const say = !cb, F = window.GymFind, ps = F.PARTS, d = sheet(title, `<div class="bd" hidden><div class="fb" aria-hidden="true"></div><div class="wds"></div></div><div class="plist"></div>`, many ? '<button class="btn act grow" id="pk-ok" disabled>운동을 골라 주세요</button>' : '', { cls: 'tall full fx', onclose: () => { st?.dispose(); st = null; if (fd?.d === d) { fd = up?.d.open ? up : null; fd?.wake(); } if (say && !done) keep(); if (!exOpen && !fd && tab === 'body') bootGrown(); } });
+  d.querySelector('h2').className = 'sr'; d.querySelector('h2').insertAdjacentHTML('afterend', `<input type="search" id="pk-q" enterkeyhint="${say ? 'done' : 'search'}" placeholder="${say ? '벤치 또는 벤치 60 10개 5세트' : esc(title)}" aria-label="${say ? '운동 이름, 또는 무게와 횟수까지' : '운동 이름으로 찾기'}" autocomplete="off" value="${esc(q)}">`);
+  let part = null, reg = null, st = null, r = null, done = false; const scr = d.querySelector('.b'), bd = d.querySelector('.bd'), wds = d.querySelector('.wds'), list = d.querySelector('.plist'), inp = d.querySelector('#pk-q');
+  const got = new Set(), ok = d.querySelector('#pk-ok'), take = id => { if (!many) { done = true; if (say) setDraft(''); d.close(); unhide([id]); return (cb || manual)(id); } got.has(id) ? got.delete(id) : got.add(id); ok.disabled = !got.size; ok.textContent = got.size ? `${got.size}개 넣기` : '운동을 골라 주세요'; $$('[data-ex]', d).forEach(b => b.setAttribute('aria-pressed', got.has(b.dataset.ex))); };
   if (ok) ok.onclick = () => { d.close(); unhide([...got]); cb([...got]); };
-  const list = d.querySelector('.plist'), inp = d.querySelector('#pk-q');
-  const cnt = {}, lastD = {}; S.sets.forEach(s => { cnt[s.ex] = (cnt[s.ex] || 0) + 1; if (!(lastD[s.ex] > s.date)) lastD[s.ex] = s.date; });
-  const row = (e, g) => `<div class="pr"><button data-ex="${esc(e.id)}"${many ? ` aria-pressed="${got.has(e.id)}"` : ''}>${thumb(e.id)}<b>${esc(e.name)}</b>${g === true ? `<span>${esc(e.group)}</span>` : ''}</button><button class="inf" data-pi="${esc(e.id)}" aria-label="${esc(e.name)}, 쓰는 근육 보기">${I.info}</button></div>`;
+  const cnt = {}, days = {}; S.sets.forEach(s => { cnt[s.ex] = (cnt[s.ex] || 0) + 1; (days[s.ex] ||= new Set()).add(s.date); }); const often = e => days[e.id]?.size || 0, seen = e => !e.hidden && !e.off;
+  const row = e => `<div class="pr"><button data-ex="${esc(e.id)}"${many ? ` aria-pressed="${got.has(e.id)}"` : ''}>${thumb(e.id)}<b>${esc(e.name)}</b></button><button class="inf" data-pi="${esc(e.id)}" aria-label="${esc(e.name)}, 쓰는 근육 보기">${I.info}</button></div>`, sec = (t, a) => a.length ? (t ? `<h3>${t}</h3>` : '') + a.map(row).join('') : '';
+  const inPart = (p, j) => D.all().filter(e => { const w = seen(e) && F.where(e); return w && w[0] === p && (j == null || w[1] === j); }).sort((a, b) => often(b) - often(a));
+  /* 이름으로 찾기. 뺀 운동(off)과 숨긴 운동(hidden, 고르면 다시 목록에)은 기록이 있을 때 이름으로 찾아야만 나와요 */
+  const named = t => { const k = norm(t); return !k ? [] : D.all().filter(e => seen(e) || cnt[e.id]).map(e => { const names = [e.name, ...e.aliases].map(norm), n = norm(e.name); return [e, n === k ? 0 : names.includes(k) ? 1 : n.startsWith(k) ? 2 : names.some(x => x.includes(k)) ? 3 : 9]; }).filter(x => x[1] < 9).sort((a, b) => (a[1] > 1) - (b[1] > 1) || (a[1] < 2 && a[1] - b[1]) || often(b[0]) - often(a[0]) || a[1] - b[1]).map(x => x[0]).slice(0, 40); };
+  /* 적은 말을 알아들었으면 첫 줄. sure = 더 물을 것이 없어서 한 번에 넣어도 되는 것 */
+  const heard = t => {
+    r = null; if (!say || !t) return ''; let x; try { x = L.understand(t, hearCtx()); } catch (e) { console.error(e); return ''; }
+    const line = (ex, a, b) => `<div class="hit1"><button data-see>${ex ? thumb(ex) : '<i class="th"></i>'}<span><b>${esc(a)}</b>${b ? `<em>${esc(b)}</em>` : ''}</span></button><button class="btn act" data-put1>넣기</button></div>`;
+    if (x.command === 'routine') { const h = x.at ? x.at.map(i => S.routines[i]).filter(Boolean) : S.routines.filter(o => norm(o.name) === norm(x.name || '')); r = { x }; r.h = h.length === 1 && h[0]; return line(h[0]?.items[0]?.ex, h.map(o => o.name).join(', ') || '루틴', r.h ? exs(r.h) : ''); }
+    if (x.command) { r = { x }; return ''; } const a = x.tidy; if (!a.length || a.length === 1 && a[0].sets.every(s => !s.kg && s.reps == null && s.sec == null)) return '';
+    const its = a.map(itemOf), i = its[0], e = D.byId(i.ex), part1 = o => lineText(o).split(' ').filter(w => !w.includes('?')).join(' '), when = i.date === day ? '' : `${nearD(i.date)} `;
+    r = { x, sure: its.length === 1 && x.state === 'ok' && !x.unused && i.date === day && e && !i.unsure && !i.sets.some(badSet) && !(e.type === 'bodyweight' && bodyAsk()), its };
+    return its.length > 1 ? line(i.ex, its.map(o => o.ex ? exName(o.ex) : o.rawName).join(', '), when) : line(i.ex, e ? exName(i.ex) : i.rawName || '운동', when + part1(a[0]).replace(a[0].name || '', '').trim());
+  };
+  const paintWords = () => {
+    const A = bd.classList.contains('txt'), p = part === null ? null : ps[part], b = (k, v, t, on) => `<button data-${k}="${v}" aria-pressed="${!!on}">${esc(t)}</button>`, regs = p ? p.r.map((x, j) => b('rg', j, x[0], j === reg)).join('') : '';
+    wds.innerHTML = A ? `<div class="tabs">${ps.map((x, i) => b('pt', i, x.n, i === part)).join('')}</div>${regs ? `<div class="rg">${regs}</div>` : ''}` : p ? `<button class="bk" data-bk aria-label="${esc(p.n)}, 모든 부위로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>${esc(p.n)}</button>${regs}` : ps.map((x, i) => b('pt', i, x.n)).join('');
+  };
   const draw = () => {
-    const k = norm(inp.value), all = D.all().filter(e => !e.hidden && !e.off || k && cnt[e.id]); let h = ''; // 뺀 운동(off)과 숨긴 운동(hidden, 고르면 다시 목록에)은 기록이 있을 때 이름으로 찾아야만 나와요
-    if (k) {
-      const hit = all.map(e => { const names = [e.name, ...e.aliases].map(norm), n = norm(e.name); return [e, n === k ? 0 : names.includes(k) ? 1 : n.startsWith(k) ? 2 : names.some(x => x.includes(k)) ? 3 : 9]; }).filter(x => x[1] < 9).sort((a, b) => a[1] - b[1] || (cnt[b[0].id] || 0) - (cnt[a[0].id] || 0));
-      h = hit.slice(0, 40).map(x => row(x[0], true)).join('') + `<button data-new><b>‘${esc(inp.value.trim())}’</b><span>새 운동으로 등록</span></button>`;
-    } else {
-      const rec = Object.keys(lastD).filter(x => D.byId(x) && !D.byId(x).hidden && !D.byId(x).off).sort((a, b) => lastD[b] < lastD[a] ? -1 : 1).slice(0, 8);
-      if (rec.length) h += `<h3>최근에 한 운동</h3>${rec.map(x => row(D.byId(x))).join('')}`;
-      h += D.GROUPS.map(g => { const a = all.filter(e => e.group === g); return a.length ? `<h3>${esc(g)}</h3>${a.map(e => row(e)).join('')}` : ''; }).join('') + `<button data-new><b>목록에 없는 운동</b><span>새로 등록</span></button>`;
+    const t = inp.value.trim(), one = heard(t), ex = r?.its?.length === 1 && r.its[0].ex, word = t.replace(/\s*\d.*$/, ''); let h; bd.hidden = !!t;
+    if (t) { const a = named(t), l = (a.length || !word || word === t ? a : named(word)).filter(e => !one || e.id !== ex); h = one + sec('', l) + (one ? '' : `<button data-new><b>‘${esc(t)}’</b><span>새 운동으로 등록</span></button>`); }
+    else {
+      const rec = D.all().filter(e => seen(e) && often(e)).sort((a, b) => often(b) - often(a)).slice(0, 10);
+      h = part === null ? rec.length ? sec('자주 하는 운동', rec) : sec('많이 하는 운동', FQ.map(D.byId).filter(e => e && seen(e))) : reg !== null || !ps[part].r.length ? sec('', inPart(part, reg < 0 ? null : reg)) : ps[part].r.map((x, j) => sec(x[0], inPart(part, j))).join('');
+      h += '<button data-new><b>목록에 없는 운동</b><span>새로 등록</span></button>';
     }
     list.innerHTML = h;
   };
-  inp.oninput = draw; draw();
-  list.onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if ('pi' in b.dataset) { const id = b.dataset.pi; exSheet(id, () => many ? got.has(id) || take(id) : take(id)); } else if ('ex' in b.dataset) take(b.dataset.ex); else exForm(null, inp.value.trim(), id => { draw(); take(id); });
+  /* 부위와 자리. 같은 자리를 다시 누르면 그 부위 모두 */
+  const look = (p, j = null, again = true) => { reg = p === part && j === reg && again ? null : j; part = p; paintWords(); draw(); scr.scrollTop = 0; st?.look(part, reg); };
+  const words = () => { bd.classList.add('txt'); st?.dispose(); st = null; paintWords(); }; // 몸이 없을 때: 글자만으로 똑같이
+  const wake = () => { if (st || noBody || !d.isConnected) return; st = F.stage(d.querySelector('.fb'), { theme: dark() ? 'dark' : 'light', calm: still(), before: () => { dropGrown(); dropRig(); }, load: load3d, onPick: ([p, j]) => part === p ? look(p, j) : look(p), onFail: () => { noBody = navigator.onLine !== false && ++miss > 2; words(); } }); if (part !== null) st.look(part, reg); };
+  const go = () => { // 넣기
+    if (!r) return; rollover(); if (r.x.command === 'routine') return rt(); if (!r.sure) return see(); const t = inp.value.trim(), x = L.understand(t, hearCtx()), i = x.tidy.length === 1 && itemOf(x.tidy[0]); if (!i || i.date !== day) return see(); done = true; setDraft(''); d.close(); entered(enter(i.sets.map(s => ({ ex: i.ex, date: i.date, kg: s.kg, reps: s.reps, sec: s.sec })), x.did));
   };
+  const rt = () => { const { x, h } = r, d0 = x.date || day; done = true; setDraft(''); d.close(); h && !x.date ? putRoutine(day, h) : sayRoutine(x.name, d0, x.at); };
+  const see = () => { const t = inp.value.trim(); if (!t || !r) return; if (r.x.command === 'routine') return rt(); inp.blur(); if (r.x.command) { done = true; d.close(); } draft.value = t; byHand = true; saveDraft(); write(); }; // 확인 창에서 보고 고치기. 저장하면 이 창도 닫혀요
+  /* 다 못 넣은 문장은 오늘 안에는 칸에 남아요. 이름만 찾던 것은 안 남아요 */
+  const keep = () => { const h = byHand; setDraft(r && inp.value.trim() || ''); if (draft.value === q) byHand = h; }; // 말한 것을 고치려고 연 글은 손대지 않았으면 손으로 쓴 글이 아니에요
+  fd = { d, get stage() { return st; }, off: () => { st?.dispose(); st = null; }, wake, theme: t => st?.theme(t), text: t => { q = inp.value = t; draw(); scr.scrollTop = 0; }, put: () => { done = true; d.close(); } };
+  inp.oninput = () => { draw(); scr.scrollTop = 0; if (say) { draft.value = r ? inp.value : ''; byHand = true; saveDraft(); } }; inp.onkeydown = e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); inp.blur(); if (r?.x.command) see(); else if (r) go(); };
+  noBody || thrift() ? bd.classList.add('txt') : wake(); paintWords(); draw();
+  d.addEventListener('cancel', e => { if (e.target === d && part !== null && !inp.value.trim() && e.cancelable) { e.preventDefault(); look(null); } }); // 휴대폰의 뒤로 가기 = ‹
+  wds.onclick = e => { const b = e.target.closest('button'), k = b?.dataset; if (!b) return; if ('bk' in k) look(null); else if (k.pt) look(+k.pt === part ? null : +k.pt); else look(part, +k.rg); };
+  list.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; const k = b.dataset;
+    if ('put1' in k) go(); else if ('see' in k) see(); else if ('pi' in k) exSheet(k.pi, () => many ? got.has(k.pi) || take(k.pi) : take(k.pi)); else if ('ex' in k) take(k.ex); else exForm(null, inp.value.trim(), id => { draw(); take(id); });
+  };
+  return d;
 }
+/* 운동 찾기. 오늘 쓰다 만 문장이 있으면 칸에 남아 있어요 */
+const finder = () => { let t = ''; try { t = localStorage.getItem(DRAFTAT) === today() ? draft.value : ''; } catch { } if (!t && draft.value) setDraft(''); return picker('운동 찾기', null, demo ? draft.value : t); };
 /* 숨긴 운동을 이름으로 찾아 고르면 다시 목록에 */
 function unhide(ids) {
   const it = c => c.hidden && ids.includes(c.id); if (!S.custom.some(it)) return; if (!demo) pull(); S.custom = S.custom.map(c => { if (!it(c)) return c; const { hidden, ...x } = c; return { ...x, u: bump(c) }; }); changed();
@@ -1455,14 +1494,12 @@ const bodyAsk = () => cfg().body || real.sets.some(s => D.byId(s.ex)?.type === '
 function takeBody(d) { const i = d.querySelector('#ask-body'), v = i && read(i); if (v >= 20 && v <= 400) setCfg('body', v); }
 
 // ── 적기: 글 → 확인 → 저장
-const draft = $('#draft'), DRAFTAT = 'gym.draftat'; // 쓰던 글은 그날만 저절로 열리고, 이레가 지나면 치워요
+const draft = $('#draft'), DRAFTAT = 'gym.draftat'; // 쓰던 문장은 그날만 운동 찾기의 칸에 남아요
 let draftMem = '', byHand = false, typed0 = ''; // byHand: 손으로 적은 글, typed0: 말하는 동안 치워 둔 그 글. 말하기가 어떻게 끝나든 '쓰던 글'로 돌아와요
-function openType(focus = true) { drawer(false); $('#write').hidden = false; $('#app').classList.add('typing'); grow(); if (focus) draft.focus(); }
-function closeType() { $('#app').classList.remove('typing'); if (!mic.on) $('#write').hidden = true; $('#b-type').textContent = draft.value.trim() ? '쓰던 글 보기' : '글로 적기'; if (!mic.on) $('#mic-msg').hidden = true; draft.blur(); }
-$('#b-type').onclick = () => openType(); $('#b-close').onclick = () => closeType();
-function setDraft(t) { const k = !t && typed0; if (k) t = k; typed0 = ''; byHand = !!t; draft.value = t; saveDraft(); grow(); if (k || !t.trim()) closeType(); }
+function openType() { drawer(false); if (fd?.d.open) fd.text(draft.value); else finder(); }
+function closeType() { if (!mic.on) $('#mic-msg').hidden = true; }
+function setDraft(t) { const k = !t && typed0; if (k) t = k; typed0 = ''; byHand = !!t; draft.value = t; saveDraft(); closeType(); }
 function saveDraft() { if (demo) return; const v = draftMem = [typed0, draft.value].filter(Boolean).join('\n'); try { v ? localStorage.setItem(DRAFT, v) : localStorage.removeItem(DRAFT); v ? localStorage.setItem(DRAFTAT, today()) : localStorage.removeItem(DRAFTAT); } catch { } }
-function grow() { draft.style.height = 'auto'; draft.style.height = Math.min(132, draft.scrollHeight) + 'px'; $('#b-write').disabled = !draft.value.trim(); live(); }
 const badSet = s => !(s.reps >= 1 && s.reps <= 999) && !(s.sec >= 1 && s.sec <= 86400) || s.kg === null || Math.abs(s.kg) > 1000;
 /* 들린 말·적은 글 → 정돈된 기록 (listen.js). 말하는 중에도, 다 말한 뒤에도, 글로 적을 때도 같은 길이에요 */
 const hearCtx = () => { const a = S.sets.filter(s => s.date === day).sort((x, y) => x.ts - y.ts), l = day === today() ? lastBatch().map(thing).filter(s => s.date === day).pop() : null; return { today: today(), lastEx: day > today() ? planOn(day)?.items.at(-1)?.ex || null : l ? l.ex : a.length ? a[a.length - 1].ex : null, routines: S.routines.map(r => r.name), aliases: cfg().alias }; };
@@ -1472,10 +1509,6 @@ function itemOf(t) { // listen.js의 tidy 하나 → 확인 창의 한 항목. k
   return { ex: t.exId, rawName: t.heard || (t.exId ? '' : t.name) || '', tidy: t, date, follow: !t.dateSaid && date === now, old: date < shift(now, -60), unsure, close: t.close || [], fixed: t.fixed || [], setSaid: t.setSaid, sets: t.sets.map(s => ({ kg: s.kg, reps: s.reps ?? null, sec: s.sec ?? null, timed: s.sec != null || timed })) };
 }
 const lineText = t => t.line.replace(/ · /g, ' ');
-function live() { // 글로 적는 동안: 적은 말이 어떤 기록이 되는지 바로 위에
-  const p = $('#w-live'); if ($('#write').hidden) return; const t = draft.value.trim(); let r = null; if (t) try { r = L.understand(t, { ...hearCtx(), partial: true }); } catch (e) { console.error(e); }
-  p.innerHTML = r?.tidy.length ? r.tidy.map(i => `<span>${esc(lineText(i))}</span>`).join('') : r?.at ? '루틴 불러오기' : t ? '아직 운동을 알아듣지 못했어요' : used() ? '&nbsp;' : '운동, 무게, 횟수를 이어서 적어요'; p.className = r?.tidy.length || r?.at ? 'on' : ''; p.scrollTop = 1e6;
-}
 function write() {
   rollover(); const text = draft.value.trim(); if (text) decide(L.understand(text, hearCtx()), text);
 }
@@ -1488,7 +1521,7 @@ function decide(r, text, d) {
   if (r.command && !r.tidy.length) { shut(); setDraft(''); undoLast(undo()); return; }
   const items = r.tidy.map(itemOf);
   if (cfg().quick && r.state === 'ok' && !r.command && !r.unused && items.every(i => i.date === day && day <= today() /* 보고 있는 날이 아니면 꼭 보고 저장해요 */ && i.ex && !i.unsure && !i.old && !i.sets.some(badSet))) {
-    const go1 = () => { shut(); const e = enter(items.flatMap(i => i.sets.map(s => ({ ex: i.ex, date: i.date, kg: s.kg, reps: s.reps, sec: s.sec }))), r.did); setDraft(''); entered(e); };
+    const go1 = () => { shut(); fd?.put(); const e = enter(items.flatMap(i => i.sets.map(s => ({ ex: i.ex, date: i.date, kg: s.kg, reps: s.reps, sec: s.sec }))), r.did); setDraft(''); entered(e); };
     if (!d?.open) return go1(); d.show(r, text, []); d.wait = setTimeout(() => { if (d.open) go1(); }, 1300); return; // 무엇으로 알아들었는지 잠깐 보여 주고 적어요
   }
   if (!d?.open) d = sayBox(); d.show(r, text, r.command ? undo() : []);
@@ -1498,7 +1531,7 @@ const micB = $('#b-mic');
 let pv = null; // 말하기 창. 듣는 동안, 확인, 고치기가 모두 한 화면이고 저장 단추와 마이크는 늘 같은 자리예요
 function sayBox(spoken) {
   if (pv?.open) return pv; drawer(false);
-  const d = pv = sheet('듣고 있어요', `<div id="pv"></div>`, `<div class="dk"><div class="two"><button class="btn act" id="plan" disabled>넣기</button><button class="btn" id="ok" disabled>이미 했어요</button></div><div id="mic-in"></div></div><div class="ft"><button id="fix">글로 고치기</button><button id="man">운동 고르기</button></div>`, { keep: true, cls: 'say', onclose: () => { clearTimeout(d.wait); $('#dock').append(micB); if (pv === d) pv = null; const on = mic.on; mic.drop(); if (d.done) return; if (d.spoken || on) setDraft(''); else if (draft.value.trim() && tab === 'log') openType(false); } });
+  const d = pv = sheet('듣고 있어요', `<div id="pv"></div>`, `<div class="dk"><div class="two"><button class="btn act" id="plan" disabled>넣기</button><button class="btn" id="ok" disabled>이미 했어요</button></div><div id="mic-in"></div></div><div class="ft"><button id="fix">글로 고치기</button><button id="man">운동 찾기</button></div>`, { keep: true, cls: 'say', onclose: () => { clearTimeout(d.wait); $('#dock').append(micB); if (pv === d) pv = null; const on = mic.on; mic.drop(); if (d.done) return; if (d.spoken || on) setDraft(''); } });
   d.spoken = spoken; d.querySelector('#mic-in').append(micB);
   const box = d.querySelector('#pv'), head = d.querySelector('h2'), ok = d.querySelector('#ok'), pl = d.querySelector('#plan'); let items = [], old = [], res = null, text = '', hearing = false, each = new Set(), rows = new Set(); // each: 세트마다 다른 것, rows: 그중 칸을 펼친 것
   const title = t => { if (head.textContent !== t) head.textContent = t; };
@@ -1563,16 +1596,16 @@ function sayBox(spoken) {
     const b = e.target.closest('button'); if (!b) return; const q = b.dataset;
     if (q.each) { each.add(items[q.each]); rows.add(items[q.each]); draw(); } else if (q.rows) { rows.add(items[q.rows]); draw(); }
     else if (q.yes) { items[q.yes].unsure = false; draw(); } else if (q.is) { const [a, id] = q.is.split('|'); chose(+a, id); }
-    else if (q.pick) picker('운동 고르기', id => chose(+q.pick, id), items[q.pick].ex ? '' : items[q.pick].rawName);
+    else if (q.pick) picker('운동 찾기', id => chose(+q.pick, id), items[q.pick].ex ? '' : items[q.pick].rawName);
     else if (q.reg) exForm(null, items[q.reg].rawName, id => chose(+q.reg, id));
     else if (q.rmi) { items.splice(+q.rmi, 1); draw(); }
     else if (q.rms) { const [a, c] = q.rms.split(',').map(Number); items[a].sets.splice(c, 1); if (!items[a].sets.length) items.splice(a, 1); draw(); }
     else if (q.adds) { const s = items[q.adds].sets; rows.add(items[q.adds]); s.push({ ...s[s.length - 1] }); draw(); }
   });
-  d.querySelector('#fix').onclick = () => { const t = draft.value; d.done = true; mic.drop(); d.close(); draft.value = [typed0, t].filter(Boolean).join('\n'); byHand = !!typed0; typed0 = ''; saveDraft(); openType(); };
-  d.querySelector('#man').onclick = () => { d.done = true; mic.drop(); d.close(); setDraft(''); picker('운동 고르기', id => manual(id)); };
+  d.querySelector('#fix').onclick = () => { const t = draft.value; d.done = true; mic.drop(); d.close(); draft.value = [typed0, t].filter(Boolean).join('\n'); byHand = !!typed0; typed0 = ''; saveDraft(); openType(); fd?.d.querySelector('#pk-q').focus(); };
+  d.querySelector('#man').onclick = () => { d.done = true; mic.drop(); d.close(); if (fd) fd.text(''); else { setDraft(''); finder(); } };
   const save = did => {
-    if (d.spoken) handSet('m'); rollover(); mic.drop(); items.forEach(i => { if (i.follow) i.date = today(); }); takeBody(d); d.done = true; d.close(); const olds = old.map(thing).filter(Boolean); if (olds.length) { removeIds(old.filter(setById)); dropSlots(olds.filter(x => x.plan).map(x => x.k), true); } const r = enter(items.flatMap(i => i.sets.map(s => ({ ex: i.ex, date: i.date, kg: s.kg, reps: s.reps, sec: s.sec }))), did); setDraft(''); entered(r);
+    if (d.spoken) handSet('m'); rollover(); mic.drop(); items.forEach(i => { if (i.follow) i.date = today(); }); takeBody(d); d.done = true; d.close(); fd?.put(); const olds = old.map(thing).filter(Boolean); if (olds.length) { removeIds(old.filter(setById)); dropSlots(olds.filter(x => x.plan).map(x => x.k), true); } const r = enter(items.flatMap(i => i.sets.map(s => ({ ex: i.ex, date: i.date, kg: s.kg, reps: s.reps, sec: s.sec }))), did); setDraft(''); entered(r);
   };
   ok.onclick = () => save(true); pl.onclick = () => save(false);
   return d;
@@ -1587,9 +1620,9 @@ const mic = (() => {
   const NOSR = '이 브라우저는 말로 적기를 할 수 없어요. Chrome에서 열거나 키보드의 마이크로 말해 주세요.';
   const known = v => { try { if (v) localStorage.setItem('gym.mic', '1'); return localStorage.getItem('gym.mic'); } catch { return '1'; } };
   const ready = use('dictation').then(d => { dict = d; return d; });
-  const say = (t, ms) => { clearTimeout(say.t); if (t) hideToast(); msg.textContent = t; msg.hidden = !t || !!mode; if (!msg.hidden && !$('#app').classList.contains('typing')) drawer(true); if (mode && t) pv?.status(t); if (ms) say.t = setTimeout(() => { msg.hidden = true; }, ms); };
-  const paint = m => { mode = m; btn.classList.toggle('on', m === 'on'); btn.setAttribute('aria-pressed', m === 'on'); btn.setAttribute('aria-label', m ? '그만 듣기' : '말로 적기'); btn.classList.toggle('hear', !!m); if (m) { $('#app').classList.remove('typing'); $('#write').hidden = true; sayBox(true).spoken = true; } };
-  const put = (t, h) => { draft.value = spoken = gap ? (pre + ' ' + t).trim() : t; saveDraft(); grow(); sayBox(true).hear(sess.hear(h || { text: t, partial: true }), sess.heard); clearTimeout(put.t); put.t = setTimeout(() => { if (mode) pv?.pause(); }, 1200); };
+  const say = (t, ms) => { clearTimeout(say.t); if (t) hideToast(); msg.textContent = t; msg.hidden = !t || !!mode; if (!msg.hidden) drawer(true); if (mode && t) pv?.status(t); if (ms) say.t = setTimeout(() => { msg.hidden = true; }, ms); };
+  const paint = m => { mode = m; btn.classList.toggle('on', m === 'on'); btn.setAttribute('aria-pressed', m === 'on'); btn.setAttribute('aria-label', m ? '그만 듣기' : '말로 적기'); btn.classList.toggle('hear', !!m); if (m) sayBox(true).spoken = true; };
+  const put = (t, h) => { draft.value = spoken = gap ? (pre + ' ' + t).trim() : t; saveDraft(); sayBox(true).hear(sess.hear(h || { text: t, partial: true }), sess.heard); clearTimeout(put.t); put.t = setTimeout(() => { if (mode) pv?.pause(); }, 1200); };
   /* 안드로이드 Chrome은 같은 말을 '벤치', '벤치 60', '벤치 60 10회'처럼 늘려 가며 여러 결과로 줘요. 이어 붙이지 않고 바꿔 써요. */
   function join(res) {
     const out = [], and = /Android/i.test(navigator.userAgent);
@@ -1617,7 +1650,7 @@ const mic = (() => {
   const endGap = msg => { clearTimeout(put.t); const r = heard ? sess.end() : null, no = r && !r.filled.length; gap = false; if (no) { draft.value = spoken = pre; saveDraft(); } if (r) r.heard = no ? '' : sess.heard; paint(''); say(''); pv?.endGap(r); if (msg !== ' ' && (msg || no)) toast(msg || '그 칸에 맞는 말이 아니에요. 다시 누르고 말해 주세요'); };
   function done() { if (gap && pv?.open) return endGap(heard ? '' : '들린 말이 없어요. 칸을 다시 눌러 주세요'); before = ''; paint(''); say(''); const t = draft.value.trim(); if (heard && t && !document.hidden && tab === 'log' && pv?.open) { clearTimeout(put.t); rollover(); decide(sess.end(), t, pv); } else if (pv?.open) { pv.done = true; pv.close(); setDraft(''); } }
   const shut = () => { if (pv?.open) { pv.done = true; pv.close(); } };
-  function fallback() { if (gap) return endGap('마이크를 켜지 못했어요. 칸을 한 번 더 누르면 자판이 떠요'); undoClear(); paint(''); shut(); openType(); say(SOLO ? NOSR : FALL, 12e3); }
+  function fallback() { if (gap) return endGap('마이크를 켜지 못했어요. 칸을 한 번 더 누르면 자판이 떠요'); undoClear(); paint(''); shut(); openType(); fd?.d.querySelector('#pk-q').focus(); toast(SOLO ? NOSR : FALL); }
   async function blocked(err) { // 이 브라우저의 음성 인식이 막힘
     if (gap) { if (!SOLO) speechOff = true; broken = true; return endGap('마이크를 켜지 못했어요. 숫자로 적어 주세요'); }
     undoClear(); shut();
@@ -1662,7 +1695,6 @@ const mic = (() => {
   function drop() { if (rec) { const r = rec; rec = null; try { r.abort(); } catch { } } else if (dict && mode) dict.stop().catch(() => { }); if (mode && gap) endGap(' '); else if (mode) { paint(''); say(''); if (pv?.open && !pv.done) heard ? pv.show(sess.end(), sess.heard, []) : shut(); } } // 화면이 꺼지거나 하면 들은 데까지 보여 줘요
   function stop() { ending = Date.now(); if (rec && mode === 'on') try { rec.stop(); } catch { drop(); } else if (rec) drop(); else if (dict && mode) dict.stop().catch(() => { }); }
   let onAt = -1e9; btn.onclick = () => { if (mode && performance.now() - onAt < 600) return; if (!mode) onAt = performance.now(); if (mode && ending && Date.now() - ending > 1500) drop(); if (mode) return stop(); if (!speechOff) return startSR(); if (dict && !dictOff) return startDict(); fallback(); };
-  draft.addEventListener('input', () => { if (mode) drop(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && mode) drop(); });
   // 빈칸 하나만 듣기. 들을 수 없으면 false → 숫자 자판
   const slot = g => { if (mode || broken) return false; if (!speechOff) startSR(g); else if (dict && !dictOff) startDict(g); else return false; return true; };
@@ -1833,6 +1865,7 @@ function script(src, have) {
   return new Promise((ok, no) => { const s = document.createElement('script'), t = setTimeout(() => { s.remove(); no(); }, 25e3); s.src = src; s.onload = () => { clearTimeout(t); have() ? ok() : no(); }; s.onerror = () => { clearTimeout(t); s.remove(); no(); }; document.head.append(s); });
 }
 const loadThree = () => script(THREE_SRC, () => window.THREE), needRig = () => !exOpen && !!$('#dstage #rig');
+const load3d = async () => { await new Promise(r => setTimeout(r, 260)); await loadThree(); await frame(); await script('js/props.js', () => window.Props); await script('js/move.js', () => window.Move3D); };
 function dropRig() { if (!b3) return; b3.dispose(); b3 = null; b3state = ''; rigKey = ''; $('#fb').hidden = true; }
 function repaint() { rigKey = ''; if (tab === 'graph' && stack[stack.length - 1]?.[0] === 'day') renderGraph(); else b3?.pause(); }
 async function boot3d() {
@@ -1950,7 +1983,7 @@ const growMsg = h => { $('#g3d-msg').innerHTML = h; };
 function dropGrown() { gStop(); gGrab = null; if (!gb) return; yaw = gb.yaw(); gb.dispose(); gb = null; gbState = ''; $('#g-turn').hidden = $('#g-all').hidden = true; }
 async function bootGrown() {
   if (gbState === 'none') return; if (gbState) return; gbState = 'loading'; const box = $('#stage'); if (box.classList.contains('off')) { box.classList.remove('off'); paintBody(); } growMsg('<p>잠깐만요</p>');
-  const fail = (h, st) => { gbState = st; box.classList.add('off'); growMsg(h); if (tab === 'body') paintBody(); }, here = () => tab === 'body' && !exOpen;
+  const fail = (h, st) => { gbState = st; box.classList.add('off'); growMsg(h); if (tab === 'body') paintBody(); }, here = () => tab === 'body' && !exOpen && !fd;
   try { await Promise.all([loadThree(), window.GymGrown.ready || script(GROWN_SRC, () => window.GROWN_B64 || window.GymGrown.ready)]); }
   catch { fail('<p>3D 몸을 불러오지 못했어요.</p><button class="btn line" id="g3-retry">다시 불러오기</button>', ''); $('#g3-retry').onclick = bootGrown; return; }
   let v = null;
@@ -1973,7 +2006,7 @@ $('#v-body').addEventListener('click', e => {
   if (q.mu) pick(q.mu, true); else if (q.gp) part(+q.gp); else if (b.id === 'g-mu') muscleSheet(sel); else if (q.grow) guideList(MID[q.grow].group, q.grow); else if (q.guide != null) guide();
 });
 function reTheme() {
-  exOpen?.mo.theme(dark() ? 'dark' : 'light'); b3?.setTheme(dark() ? 'dark' : 'light'); gb?.theme(dark() ? 'dark' : 'light');
+  exOpen?.mo.theme(dark() ? 'dark' : 'light'); fd?.theme(dark() ? 'dark' : 'light'); b3?.setTheme(dark() ? 'dark' : 'light'); gb?.theme(dark() ? 'dark' : 'light');
   $$('[data-tm]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tm === window.GYM_THEME.pick));
 }
 addEventListener('gym-theme', reTheme); reTheme();
@@ -2001,8 +2034,8 @@ function exSheet(id, choose) {
   const LK = RK.kind(e) === 'sw' && !choose ? `<div class="lk"><div class="seg" role="group" aria-label="보이는 모습">${[['bar', '바벨', '<path d="M1 11h22v2H1zM5 5h3v14H5zM16 5h3v14h-3zM2.500 8h2v8h-2zM19.500 8h2v8h-2z"/>'], ['db', '덤벨', '<path d="M9 11h6v2H9zM3 7l1-1h4l1 1v10l-1 1H4l-1-1zM15 7l1-1h4l1 1v10l-1 1h-4l-1-1z"/>']].map(([k, t, p]) => `<button data-lk="${k}" aria-pressed="${k === (isDb(e) ? 'db' : 'bar')}"><svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>${t}</button>`).join('')}</div></div>` : '';
   const d = sheet(e.name, `${LK}<div class="stage mo"></div>${GUIDE[id] ? howTo(GUIDE[id], yt) : ''}<div class="mg">${g[0].length ? `<h3>주로 써요</h3>${chips(g[0])}` : ''}${g[1].length ? `<h3>같이 써요</h3>${chips(g[1])}` : ''}${g[2].length ? `<details class="little"><summary>조금 쓰는 곳 ${g[2].length}개${I.dn}</summary>${chips(g[2])}</details>` : ''}${all.length ? '' : '<p class="note">등록된 근육이 없어요.</p>'}</div>
 ${a.length ? `<dl class="rec">${l.length ? `<div><dt>지난번</dt><dd>${brief(l)}</dd><small>${mdy(dt)}</small></div>` : ''}${l.some(s => setText(s) === setText(b.s)) ? '' : `<div><dt>${b.t}</dt><dd>${esc(setText(b.s))}</dd><small>${mdy(b.s.date)}</small></div>`}</dl>` : ''}${a.length && !choose && GL().can(id) ? `<button class="go" id="ex-one"><span>얼마나 늘었는지 보기</span>${I.cv}</button>` : ''}${GUIDE[id] ? '' : web(yt, '자세 보기', '')}${here ? `<button class="quiet" id="ex-del">운동 지우기</button>` : ''}`,
-    `<button class="btn act grow" id="ex-go">${choose ? '이 운동 고르기' : '이 운동 기록하기'}</button>`, { cls: 'tall', onclose: () => { mo.dispose(); exOpen = null; rigKey = ''; if (tab === 'body') { paintBody(); bootGrown(); } else if (tab === 'graph') renderGraph(); } });
-  const mo = MO.mount(d.querySelector('.stage'), e, { theme: dark() ? 'dark' : 'light', calm: still(), before: () => { dropGrown(); dropRig(); }, load: async () => { await new Promise(r => setTimeout(r, 260)); await loadThree(); await frame(); await script('js/props.js', () => window.Props); await script('js/move.js', () => window.Move3D); } }); exOpen = { id, sel: null, mo };
+    `<button class="btn act grow" id="ex-go">${choose ? '이 운동 고르기' : '이 운동 기록하기'}</button>`, { cls: 'tall', onclose: () => { mo.dispose(); exOpen = null; rigKey = ''; if (fd?.d.open) fd.wake(); else if (tab === 'body') { paintBody(); bootGrown(); } else if (tab === 'graph') renderGraph(); } });
+  const mo = MO.mount(d.querySelector('.stage'), e, { theme: dark() ? 'dark' : 'light', calm: still(), before: () => { fd?.off(); dropGrown(); dropRig(); }, load: load3d }); exOpen = { id, sel: null, mo };
   const mark = () => $$('[data-xm]', d).forEach(x => x.setAttribute('aria-pressed', x.dataset.xm === exOpen.sel));
   d.querySelector('.mg').onclick = ev => { const x = ev.target.closest('[data-xm]'); if (!x) return; const m = exOpen.sel = x.dataset.xm === exOpen.sel ? null : x.dataset.xm; mark(); mo.pick(m); if (m) d.querySelector('.stage').scrollIntoView({ block: 'nearest' }); };
   $$('[data-lk]', d).forEach(b => b.onclick = () => { if (b.getAttribute('aria-pressed') === 'true') return; $$('[data-lk]', d).forEach(x => x.setAttribute('aria-pressed', x === b)); setCfg('look', { ...cfg().look, [id]: b.dataset.lk }); buzz(10); if (tab === 'log') { dayFresh = true; renderDay(); } });
@@ -2036,7 +2069,7 @@ function guideList(group, only) {
 // ── 화면 바꾸기
 function render() { cycle(); if (tab === 'log') renderDay(); else if (tab === 'graph') renderGraph(); else paintBody(); placeToast(); }
 function show(t) {
-  if (!['log', 'graph', 'body'].includes(t)) t = 'log'; if (t !== tab) hideToast(); if (t === 'graph' && tab === 'graph' && stack.length) stack.length = 0; tab = t; if (t !== 'log') { mic.drop(); if ($('#app').classList.contains('typing')) closeType(); }
+  if (!['log', 'graph', 'body'].includes(t)) t = 'log'; if (t !== tab) hideToast(); if (t === 'graph' && tab === 'graph' && stack.length) stack.length = 0; tab = t; if (t !== 'log') mic.drop();
   for (const k of ['log', 'graph', 'body']) $('#v-' + k).hidden = k !== t;
   $$('#tabs button').forEach(b => b.dataset.tab === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('#app').dataset.v = t; if (t === 'log') dayFresh = true; if (t !== 'graph' && !exOpen) { parkRig(); rigKey = ''; } drawer(false); render(); if (t === 'log') seeBig(); watch();
@@ -2107,26 +2140,39 @@ let pulled = false, gone = false; // 이번 손가락이 막대를 민 것인가
 //    단추(세트 끝, 그만 쉬기…)에서 시작한 손가락은 단추를 벗어나 길게 밀어야만 미는 것이에요
 let dwatch = null, dg = null; const PULL = 40, LONG = 110, TALL = () => $('#pull').offsetHeight || 200;
 function gripTip() { const e = $('#shut').lastElementChild, v = RT.view(), t = v && ['run', 'hold'].includes(v.phase) ? mmss(v.left) : ''; if (e.textContent !== t) e.textContent = t; } // 서랍이 막대를 덮는 동안에도 남은 시간은 손잡이에
-const tapBar = () => { const c = $('#app').classList; if (tab === 'log' && !c.contains('typing')) drawer(!c.contains('up')); };
+const tapBar = () => { if (tab === 'log') drawer(!$('#app').classList.contains('up')); };
 function drawer(on) {
   const app = $('#app'), was = app.classList.contains('up'); app.classList.remove('drag'); app.style.removeProperty('--dy'); app.classList.toggle('up', on); $('#dock').inert = !on;
   const g = $('#grip'); g.setAttribute('aria-expanded', on); g.setAttribute('aria-label', on ? '닫기' : '운동 넣기. 위로 밀면 말로 적기'); if (!on) $('#mic-msg').hidden = true;
-  if (on === was) return; if (on) hideToast();
+  if (on === was) return; if (on) { hideToast(); paintDock(); }
   if (on && window.CloseWatcher) try { const w = dwatch = new CloseWatcher(); w.onclose = () => { if (dwatch === w) { dwatch = null; drawer(false); } }; } catch { } // 휴대폰의 뒤로 가기
   if (!on && dwatch) { const w = dwatch; dwatch = null; w.destroy(); }
 }
+/* 서랍의 왼쪽 줄: 그날 요일의 루틴 → 늘 이 루틴 → 많이 한 차례로 셋까지, 루틴 더 보기, 운동 찾기. 이름을 누르면 보고 있는 날에 바로 들어가요 */
+function dockR() {
+  const own = S.days?.[day]?.r, w = weekly(day)?.id, n = new Map(S.routines.map(r => { const need = new Set(r.items.map(i => i.ex)), by = {}; for (const s of S.sets) if (need.has(s.ex)) (by[s.date] ||= new Set()).add(s.ex); return [r.id, Object.values(by).filter(x => x.size >= Math.max(1, need.size * .5)).length]; })), k = r => r.id === own ? 3 : r.id === w ? 2 : repOf(r)?.all ? 1 : 0;
+  return S.routines.filter(r => r.items.some(i => D.byId(i.ex))).sort((a, b) => k(b) - k(a) || n.get(b.id) - n.get(a.id)).slice(0, 3);
+}
+function paintDock() {
+  const l = dockR(), box = $('#dock .left'), h = l.map(r => `<button data-dr="${esc(r.id)}"><span>${esc(r.name)}</span></button>`).join('') + `<button id="b-rt"><span>${S.routines.length ? '루틴 더 보기' : '루틴 만들기'}</span></button><button id="b-find"><span>운동 찾기</span></button>`;
+  if (box.dataset.h !== h) { box.dataset.h = h; box.innerHTML = h; } const a = $$('button', box), N = a.length, H = Math.max(152, N * 48 + 16), R = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pl')) / 2 || 108, W = $('#app').clientWidth, cx = W - 16 - R, cy = H - 140 + R; $('#dock').style.height = H + 'px'; // 글자는 원판의 둥근 가장자리까지 쓰고 두 줄까지
+  a.forEach((b, i) => { const t = H - 12 - 48 * (N - i), y = Math.max(t + 4, Math.min(cy, t + 44)), v = Math.abs(cy - y); b.style.width = (v >= R + 6 ? W - 20 : cx - Math.sqrt((R + 6) ** 2 - v * v) - 6) + 'px'; });
+}
+$('#dock .left').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; drawer(false); rollover(); const d0 = day;
+  if (b.id === 'b-find') finder(); else if (b.dataset.dr) { const r = S.routines.find(r => r.id === b.dataset.dr); if (r) putRoutine(d0, r); } else if (S.routines.length || rows.size) routines(); else editRoutine(null, null, null, r => d0 === today() && hasToday() ? null : putRoutine(d0, r)); // 처음 만든 루틴은 비어 있는 그날에 바로. 그날 적은 것이 있으면 그것으로 만들 수도 있게 루틴 창으로
+});
 $('#dock').inert = true; drawer(false);
 $('#shut').onclick = () => drawer(false);
 $('#scrim').onclick = () => drawer(false);
 addEventListener('keydown', e => { if (e.key === 'Escape' && !window.CloseWatcher) drawer(false); });
-['#b-type', '#b-add', '#b-rt'].forEach(q => $(q).addEventListener('click', () => drawer(false)));
 ['#rest', '#pull', '#tabs'].forEach(q => $(q).addEventListener('pointerdown', e => {
-  pulled = false; const bar = q === '#tabs'; if (tab !== 'log' || bar && e.clientY > innerHeight - 12 - parseFloat(getComputedStyle($('#tabs')).paddingBottom)) return; /* 맨 끝 12px은 휴대폰의 홈 동작 자리 */ if (e.button || !e.isPrimary || e.target.closest('#write') || $('#app').classList.contains('typing')) return;
+  pulled = false; const bar = q === '#tabs'; if (tab !== 'log' || bar && e.clientY > innerHeight - 12 - parseFloat(getComputedStyle($('#tabs')).paddingBottom)) return; /* 맨 끝 12px은 휴대폰의 홈 동작 자리 */ if (e.button || !e.isPrimary) return;
   const b = q === '#rest' && e.target.closest('button'); dg = { id: e.pointerId, bar, hard: !!b && !/^(grip|rest-t)$/.test(b.id) && b.dataset.do !== 'put', x: e.clientX, y: e.clientY, y0: e.clientY, from: $('#app').classList.contains('up') ? 0 : 1, on: false, log: [[e.timeStamp, e.clientY]] };
 }));
 addEventListener('pointermove', e => {
   if (!dg || e.pointerId !== dg.id) return; const d = e.clientY - dg.y, app = $('#app');
-  if (!dg.on) { if (dg.hard && !(gone || e.pointerType === 'mouse' && Math.abs(d) > 72) || Math.abs(d) < 8 || Math.abs(e.clientX - dg.x) > Math.abs(d) || dg.from && d > 0) return; dg.on = true; if (dg.hard) dg.y = e.clientY; /* 튀지 않게 여기서부터 따라가요 */ app.classList.add('drag'); try { $('#rest').setPointerCapture(dg.id); } catch { } }
+  if (!dg.on) { if (dg.hard && !(gone || e.pointerType === 'mouse' && Math.abs(d) > 72) || Math.abs(d) < 8 || Math.abs(e.clientX - dg.x) > Math.abs(d) || dg.from && d > 0) return; dg.on = true; if (dg.from) paintDock(); if (dg.hard) dg.y = e.clientY; /* 튀지 않게 여기서부터 따라가요 */ app.classList.add('drag'); try { $('#rest').setPointerCapture(dg.id); } catch { } }
   dg.log.push([e.timeStamp, e.clientY]); if (dg.log.length > 6) dg.log.shift(); app.style.setProperty('--dy', Math.max(0, Math.min(1, dg.from + (e.clientY - dg.y) / TALL())));
 });
 const letGo = e => {
@@ -2311,7 +2357,7 @@ function setDemo(on) {
   ghosts.clear();
   rollover(); if (on === demo) return; mic.drop(); hideToast();
   if (on) { saveDraft(); typed0 = ''; demo = true; S = sample(); planDemo = null; draft.value = ''; } else { demo = false; S = real; draft.value = draftMem; byHand = true; }
-  hopT = clearTimeout(hopT); focusDemo = {}; useCustom(S.custom); RT.stop(); stack.length = 0; ym = today().slice(0, 7); sel = null; gAt = null; day = today(); dayFresh = true; closeType(); grow(); paintBanner(); render(); $$('.scroller').forEach(e => { e.scrollTop = 0; }); if (!on) cloud.wake(); watch();
+  hopT = clearTimeout(hopT); focusDemo = {}; useCustom(S.custom); RT.stop(); stack.length = 0; ym = today().slice(0, 7); sel = null; gAt = null; day = today(); dayFresh = true; closeType(); paintBanner(); render(); $$('.scroller').forEach(e => { e.scrollTop = 0; }); if (!on) cloud.wake(); watch();
 }
 
 // ── 혼자 쓰는 웹사이트(SOLO)일 때: 설치, 오프라인, 백업 알림
@@ -2373,14 +2419,14 @@ document.addEventListener('click', e => {
   else if (q.big) { if (!e.detail || strayed < 10 && !early) openBig(q.big, false, false, !e.detail); } // 넘기다 스친 것은 누른 게 아니에요
   else if (q.fold) { if (!e.detail || strayed < 10 && !early && performance.now() - downAt < HOLD) openBig(q.fold, false, true, !e.detail); }
   else if (q.eg) { setDraft(q.eg); write(); }
-  else ({ settings, period, routines, key: calKey, 'plan-off': planOff, manual: () => picker('운동 고르기', id => manual(id)), 'demo-on': () => setDemo(true), 'demo-off': () => setDemo(false), seen: () => { try { localStorage.setItem('gym.seen', unseen()); } catch { } paintBanner(); } })[q.act]?.();
+  else ({ settings, period, routines, key: calKey, 'plan-off': planOff, manual: finder, 'demo-on': () => setDemo(true), 'demo-off': () => setDemo(false), seen: () => { try { localStorage.setItem('gym.seen', unseen()); } catch { } paintBanner(); } })[q.act]?.();
 });
 /* 길게 눌러 연 창이 손을 떼는 순간 닫히거나, 화면이 바뀐 뒤 같은 자리를 두 번 누른 것이 다른 단추로 가지 않게 */
 /* 큰 운동의 빈 곳을 톡 눌러 접기. 이름·무게 줄, 원판과 그 둘레, 얹어 둔 손가락, 스친 손가락, 둘째 손가락, 멈추려고 짚은 손가락은 아니에요 */
 let rolling = false, rollAt = -1e9, pairAt = -1e9; box.addEventListener('scroll', () => { rollAt = performance.now(); }, { passive: true });
 addEventListener('pointerdown', e => { rolling = performance.now() - rollAt < 120; if (!e.isPrimary) pairAt = performance.now(); }, true);
 function foldTap(e) {
-  const el = e.target.closest?.('#day .ex.big'), now = performance.now(); if (!el || !e.detail || early || rolling || strayed >= 10 || now - downAt > 350 || now - pairAt < 600 || e.target.closest('header,.st') || $('#app').matches('.typing,.up')) return;
+  const el = e.target.closest?.('#day .ex.big'), now = performance.now(); if (!el || !e.detail || early || rolling || strayed >= 10 || now - downAt > 350 || now - pairAt < 600 || e.target.closest('header,.st') || $('#app').matches('.up')) return;
   const x = e.clientX, y = e.clientY, by = 12; for (const b of $$('.sts', el)) { const v = b.getBoundingClientRect(); if (y > v.top - by && y < v.bottom + by && $$('.st', b).some(q => { const r = q.getBoundingClientRect(); return x > r.left - by && x < r.right + by; })) return; }
   openBig(el.dataset.ex, false, true);
 }
@@ -2412,9 +2458,6 @@ $('#d-pick').onclick = () => {
   const del = d.querySelector('#dp-del'); if (del) sure(del, () => { d.close(); wipe(d0); }, ` (${had.text})`);
   const b = d.querySelector('#dp-t'); if (b) b.onclick = () => { d.close(); go(t); }; const n = d.querySelector('#dp-n'); if (n) n.onclick = () => { d.close(); go(shift(today(), 1)); };
 };
-draft.addEventListener('input', () => { byHand = true; saveDraft(); grow(); });
-draft.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); write(); } });
-$('#b-write').onclick = () => { mic.drop(); write(); };
 addEventListener('storage', e => { // 다른 탭이 저장했을 때
   if (e.key === GOING) { loadGoing(); return rollover(); }
   if (e.key === PLAN || e.key === LATE) { loadPlan(); if (!demo && tab === 'log') renderDay(); return; }
@@ -2426,18 +2469,18 @@ setInterval(() => { if (document.hidden) return; rollover(); cycle(); cloud.wake
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { awayAt = Date.now(); b3?.pause(); return; } if (needRig()) b3?.resume();
   const was = born, far = awayAt && Date.now() - awayAt > 36e5; rollover(); cloud.wake(); cycle(); // 하루가 바뀌어 다시 열면 보던 지난 날이 아니라 오늘
-  if (far && born !== was && !$('dialog[open]') && !$('#app').classList.contains('typing')) { stack.length = 0; if (tab !== 'log') show('log'); go(today()); }
+  if (far && born !== was && !$('dialog[open]')) { stack.length = 0; if (tab !== 'log') show('log'); go(today()); }
 });
 addEventListener('hashchange', () => show({ '#graph': 'graph', '#body': 'body' }[location.hash] || 'log'));
 
 function start(hot) {
   load(); loadGoing(); day = born = today(); ym = day.slice(0, 7); loadPlan(); loadBig(); retire(); const h = hot && typeof hot === 'object' ? hot : {};
   if (h.data) try { mergeStore(real, parseStore(h.data).r); } catch { } paintBand();
-  let dr = '', dat = ''; try { dr = localStorage.getItem(DRAFT) || ''; dat = localStorage.getItem(DRAFTAT) || ''; if (dr && !okDate(dat)) localStorage.setItem(DRAFTAT, dat = today()); if (dr && dat < shift(today(), -7)) { dr = ''; localStorage.removeItem(DRAFT); localStorage.removeItem(DRAFTAT); } } catch { } byHand = true; draft.value = draftMem = typeof h.draft === 'string' && h.draft ? h.draft : dr;
+  let dr = '', dat = ''; try { dr = localStorage.getItem(DRAFT) || ''; dat = localStorage.getItem(DRAFTAT) || ''; if (dr && !okDate(dat)) localStorage.setItem(DRAFTAT, dat = today()); if (dr && dat < today()) { dr = ''; localStorage.removeItem(DRAFT); localStorage.removeItem(DRAFTAT); } } catch { } byHand = true; draft.value = draftMem = typeof h.draft === 'string' && h.draft ? h.draft : dr;
   if (okDate(h.day) && h.day <= today()) day = h.day;
-  useCustom(S.custom); paintBanner(); if (draft.value.trim() && (!dr || dat === today())) openType(false); else { grow(); closeType(); } RT.init({ cfg: () => cfg().rest, vol: () => volOf('alarmVol'), paint: paintRest, label: restLabel, open: () => { document.querySelectorAll('dialog[open]').length || (show('log'), go(today())); } }); CL.init(() => cfg().clack, () => volOf('clackVol')); show(h.tab || { '#graph': 'graph', '#body': 'body' }[location.hash] || 'log'); smP = -1e9; /* 처음 그린 것은 바뀐 게 아니에요 */ cloud.run(); if (location.hash === '#3d') exSheet('incline_bench_press'); // 휴대폰의 3D 상태 보기 (motion.js)
+  useCustom(S.custom); paintBanner(); RT.init({ cfg: () => cfg().rest, vol: () => volOf('alarmVol'), paint: paintRest, label: restLabel, open: () => { document.querySelectorAll('dialog[open]').length || (show('log'), go(today())); } }); CL.init(() => cfg().clack, () => volOf('clackVol')); show(h.tab || { '#graph': 'graph', '#body': 'body' }[location.hash] || 'log'); smP = -1e9; /* 처음 그린 것은 바뀐 게 아니에요 */ paintDock(); cloud.run(); if (location.hash === '#3d') exSheet('incline_bench_press'); // 휴대폰의 3D 상태 보기 (motion.js)
 }
 try { window.claude?.hot?.snapshot?.(() => ({ tab, day, draft: demo ? draftMem : [typed0, draft.value].filter(Boolean).join('\n'), data: canWrite ? null : JSON.stringify(real) })); } catch { }
-SN.init({ day: $('#day'), box, buzz }); window.__gym = { mic, merge, cloud, get day() { return day; }, get S() { return S; }, get real() { return real; }, get b3() { return b3; }, get gb() { return gb; }, get mo() { return exOpen?.mo; }, get grow() { return { t: gT, L: gL(), run: !!(gRun || gEase), sel, days: gDays, show: growAt, pick, part: gPart, all: gAll }; }, get plan() { return getPlan(); }, get late() { return late; }, planOn, enter, get guard() { return Math.max(0, Math.max(goP, smP) + TWICE - performance.now()); }, backup: backupJson, get K() { return K(); }, get stack() { return stack; } }; // 시험용
+SN.init({ day: $('#day'), box, buzz }); window.__gym = { mic, merge, cloud, get day() { return day; }, get S() { return S; }, get real() { return real; }, get b3() { return b3; }, get gb() { return gb; }, get mo() { return exOpen?.mo; }, get fd() { return fd; }, get grow() { return { t: gT, L: gL(), run: !!(gRun || gEase), sel, days: gDays, show: growAt, pick, part: gPart, all: gAll }; }, get plan() { return getPlan(); }, get late() { return late; }, planOn, enter, get guard() { return Math.max(0, Math.max(goP, smP) + TWICE - performance.now()); }, backup: backupJson, get K() { return K(); }, get stack() { return stack; } }; // 시험용
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data);
 })();
