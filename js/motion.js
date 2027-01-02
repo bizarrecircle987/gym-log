@@ -8,6 +8,7 @@
 'use strict';
 var MV = window.GymMoves || {}, D = window.GymData, OWN = {}, DIR = 'img/still/', STAND = [.95, 1.92, 2, 0, 0]; // STAND = 서 있는 몸의 담은 자리 (moves.js와 같은 뜻)
 D.EXERCISES.forEach(function (e) { if (!e.off) OWN[e.id] = 1; });
+var DG = location.hash === '#3d'; // 주소 끝에 #3d 를 붙여 열면 그림 자리에 휴대폰의 3D 상태가 글로 나와요 (app.js가 운동 창을 열어요)
 var BACK = /^(traps|rhom|lats|erec|rota|delt_rear|tri|forearm_ext|glute|ham|calves)/;
 function side(m) { var s = 0; for (var k in m) s += (BACK.test(k) ? 1 : -1) * m[k] * m[k]; return s > 0; }
 function main(e) { var b = 'none', v = 0; for (var k in e.muscles) if (e.muscles[k] > v) { v = e.muscles[k]; b = k; } return b; }
@@ -26,6 +27,8 @@ function mount(box, e, o) {
   pl.onclick = function () { play(!on); }; sl.onclick = function () { slow = !slow; m.slow(slow); sl.setAttribute('aria-pressed', slow); if (slow && !on) play(true); };
   mv.addEventListener('pointerdown', function (ev) { T = { x: ev.clientX, y: ev.clientY, t: ev.timeStamp, id: ev.pointerId }; });
   mv.addEventListener('pointerup', function (ev) { var t = T; T = 0; if (m && has && t && ev.pointerId === t.id && ev.timeStamp - t.t < 700 && Math.hypot(ev.clientX - t.x, ev.clientY - t.y) < 8) play(!on); });
+  function stop() { if (DG && m) note(m.report() + '\n멈춘 그림'); me.live = false; img.hidden = false; pl.hidden = sl.hidden = true; if (m) { m.dispose(); m = null; } } // 몸이 안 그려지면 빈 무대 대신 멈춘 그림
+  function note(t) { var p = box.querySelector('pre') || box.appendChild(document.createElement('pre')); p.style.cssText = 'position:absolute;inset:0;z-index:5;margin:0;padding:8px 12px;overflow:auto;font:12px/1.45 monospace;white-space:pre-wrap;word-break:break-all;color:#fff;background:#000c;user-select:text;-webkit-user-select:text'; p.textContent = t; }
   var me = {
     live: false, m: function () { return m; }, on: function () { return on; },
     pick: function (k) { picked = k; if (!me.live) return; var w = {}; if (k) w[k] = 1; m.heat(k ? w : e.muscles); if (k) m.face(BACK.test(k)); },
@@ -33,13 +36,13 @@ function mount(box, e, o) {
     dispose: function () { if (gone) return; gone = true; me.live = false; if (m) m.dispose(); m = null; }
   };
   me.ready = Promise.resolve(o.load()).then(function () {
-    if (gone) return; o.before(); m = window.Move3D.create(mv); m.theme(o.theme); m.hold = true;
+    if (gone) return; o.before(); m = window.Move3D.create(mv, { onFail: stop, fresh: DG, way: DG ? 'rich' : '' }); m.theme(o.theme); m.hold = true;
     return m.show(has ? e.id : 'stand', e.muscles).then(function (h) {
       if (gone || !h) return; if (has) { var y = m.yaw(), x = has[5] || 0; m.cam(y, null, { w: has[0], h: has[1], at: [h.at[0] + Math.cos(y) * x, h.at[1], h.at[2] - Math.sin(y) * x] }); } // 몸이 안 잘리게 담는 자리는 moves.js가 정해요
       if (!has && side(e.muscles)) m.cam(3.49); m.at(has ? pose(m, h) : .6); m.play(false);
-      requestAnimationFrame(function () { if (gone) return; img.hidden = true; me.live = true; m.hold = false; if (has) { pl.hidden = sl.hidden = false; play(!o.calm); } else m.play(!o.calm); if (picked) me.pick(picked); });
+      requestAnimationFrame(function () { if (gone) return; img.hidden = true; me.live = true; m.hold = false; if (has) { pl.hidden = sl.hidden = false; play(!o.calm); } else m.play(!o.calm); if (DG) { note(m.report()); setTimeout(function () { if (m) note(m.report()); }, 4000); } if (picked) me.pick(picked); });
     });
-  }).catch(function (x) { console.warn('3D', x && x.message || x); if (m) { m.dispose(); m = null; } });
+  }).catch(function (x) { console.warn('3D', x && x.message || x); if (DG && !gone) note('3D 실패: ' + (x && x.message || x) + (m ? '\n' + m.report() : '')); if (m) { m.dispose(); m = null; } });
   return me;
 }
 window.GymMotion = { src: src, thumb: thumb, side: side, mount: mount, STAND: STAND };

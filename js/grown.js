@@ -84,6 +84,7 @@
   function create(box, opts) {
     opts = opts || {}; var R = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' }), el = R.domElement, off = new AbortController(), on = { signal: off.signal };
     if (!R.capabilities.isWebGL2) { R.dispose(); R.forceContextLoss(); throw Error('WebGL2'); }
+    var bad = false; R.debug.onShaderError = function (gl, p, v, f) { if (gl.isContextLost()) return; bad = true; console.warn('몸', gl.getProgramInfoLog(p), gl.getShaderInfoLog(v), gl.getShaderInfoLog(f)); };
     R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); R.setClearColor(0, 0);
     el.style.cssText = 'display:block;width:100%;height:100%;touch-action:pan-y;outline:none;user-select:none;-webkit-user-select:none'; box.appendChild(el);
     var sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(20, 1, .5, 20), fig = new THREE.Group(); sc.add(fig);
@@ -104,12 +105,12 @@
         'varying vec4 vInfo, vMus; varying vec3 vO; varying float vId; uniform vec3 uLv[4], uBase, uSeam, uDimC; uniform highp int uMask; uniform float uEdge, uDim;',
         'float gR, gB, gSel;',
         'vec3 heat(float s){ return s < 4.0 ? mix(uLv[0], uLv[1], s / 4.0) : s < 10.0 ? mix(uLv[1], uLv[2], (s - 4.0) / 6.0) : mix(uLv[2], uLv[3], min(1.0, (s - 10.0) / 10.0)); }',
-        'vec3 bump(vec3 n, float h){ vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, n), r2 = cross(n, sx); float d = dot(sx, r1); vec3 q = sign(d) * (dFdx(h) * r1 + dFdy(h) * r2); return normalize(abs(d) * n - q); }'].join('\n'))
+        'vec3 bump(vec3 n, float h){ vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, n), r2 = cross(n, sx); float d = dot(sx, r1); vec3 q = sign(d) * (dFdx(h) * r1 + dFdy(h) * r2); vec3 r = abs(d) * n - q; float l = dot(r, r); return l > 0.0 ? r * inversesqrt(l) : n; }'].join('\n'))
         .replace('#include <color_fragment>', [
           'float mus = step(0.5, vMus.w), gr = clamp(vMus.y, 0.0, 1.0), dm = vMus.z; vec3 c = mix(mix(uBase, uSeam, 0.55 * step(32.5, vId)), heat(max(0.0, vMus.x)), mus);',
           // 결: 가는 섬유는 늘 옅게, 굵은 다발은 클수록 또렷하게
           'float f1 = vInfo.w * 900.0, w1 = 1.0 - smoothstep(0.7, 2.2, fwidth(f1)), f2 = vInfo.w * 420.0 + sin(vO.y * 60.0) * 0.25, w2 = 1.0 - smoothstep(0.6, 1.9, fwidth(f2));',
-          'float inn = smoothstep(0.001, 0.010, vInfo.x), bun = sin(f2) * 0.5 + 0.5; bun = 1.0 - pow(1.0 - bun, 3.0);',
+          'float inn = smoothstep(0.001, 0.010, vInfo.x), bun = sin(f2) * 0.5 + 0.5; bun = clamp(1.0 - bun, 0.0, 1.0); bun = 1.0 - bun * bun * bun;',
           'c *= 1.0 + mus * inn * (0.05 * w1 * (sin(f1) * 0.6 + sin(f1 * 1.74 + 1.3) * 0.4) * (0.5 + gr) - 0.20 * gr * w2 * (1.0 - bun));',
           'gB = mus * inn * gr * w2 * bun * 0.00055;',
           // 파인 곳은 어둡고 붉게, 볼록한 가운데는 조금 밝게
@@ -215,7 +216,9 @@
       yaw: function () { return yaw; }, look: function () { return theme; }, sel: function () { return IDS.filter(function (x, i) { return sel >> i & 1; }); }, now: function () { var u = Array.from(U.uM.value), f = function (k) { return u.filter(function (v, i) { return i % 3 === k; }); }; return { sets: f(0), grow: f(1) }; },
       dispose: function () { if (gone) return; gone = true; if (raf) cancelAnimationFrame(raf); raf = 0; off.abort(); eye.disconnect(); fit.disconnect(); g.dispose(); mat.dispose(); pm.dispose(); tex.dispose(); rt.dispose(); R.dispose(); R.forceContextLoss(); el.remove(); }
     };
-    me.theme(theme); resize(); return me;
+    // 몸이 정말 그려졌나: 가운데 세로줄을 읽어 봐요. 안 그려졌으면 빈 무대 대신 목록만 보여요 (app.js bootGrown)
+    me.theme(theme); resize(); if (bad || !drawn()) { me.dispose(); throw Error('몸이 안 그려져요'); } return me;
+    function drawn() { var gl = R.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(8 * h * 4), n = 0, i; if (!W || gl.isContextLost()) return true; draw(); gl.readPixels((w >> 1) - 4, 0, 8, h, gl.RGBA, gl.UNSIGNED_BYTE, px); for (i = 3; i < px.length; i += 4) if (px[i] > 200 && px[i - 1] + px[i - 2] + px[i - 3] > 24) n++; return n > h * .3; }
   }
   var api = { load: load, create: create, unfold: unfold, IDS: IDS, LOOK: LOOK, mix: mix, heat: heat, THIN: THIN, FULL: FULL, OPEN: OPEN, get ready() { return !!M; } };
   if (typeof window !== 'undefined') window.GymGrown = api; if (typeof module !== 'undefined') module.exports = api;
