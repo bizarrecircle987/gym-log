@@ -1,0 +1,1 @@
+(window.GymMove=window.GymMove||{}).ex=window.GymMove.ex||{};GymMove.ex.stand="H4sIAAAAAAACA82MUWoCMRiE41XmeQjZbS3s74OCR/BxCW26m7IFsxGzVop4pvY8PYKnKIn2CAWHYWb44f9+lFInbCA1sS7p0meAGGJ0wUMAIhwS5HQmJh92EdLW+pGGJS3x9r5PEwR9PI4ghrjtIRXRHTykzYCbLdG5AGmNfpjTaPNkCTflA41uCuwIMbqZEwOk0k1NDG7sMyfufMaXskTy+dESIX746+rc6/ZvJkh1Vur7a7lSarGYzVTRy/N99OVyH/1/+gX1uSp8WgIAAA==";
